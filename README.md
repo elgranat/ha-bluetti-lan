@@ -54,7 +54,7 @@ but gets no device. Home Assistant then shows a repair issue; please send its te
 
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=elgranat&repository=ha-bluetti-lan&category=integration)
 
-The Marketplace is a part of Home Assistant and has replaced HACS. It needs a connection to a free GitHub account and asks for it. Use the button, or do it by hand:
+The Marketplace is a part of Home Assistant and has replaced HACS. It needs a connection to a free GitHub account and asks for it. The first time it also shows a warning, which you have to read and accept before anything can be installed; each user of Home Assistant does this once. Use the button, or do it by hand:
 
 1. Open **Settings** > **Marketplace** and select **Add from link**.
 2. Enter `elgranat/ha-bluetti-lan` and select **Add**.

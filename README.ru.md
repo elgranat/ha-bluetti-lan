@@ -55,7 +55,7 @@
 
 [![Открыть этот репозиторий в Marketplace вашего Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=elgranat&repository=ha-bluetti-lan&category=integration)
 
-Marketplace встроен в Home Assistant и пришёл на смену HACS. Ему нужна связь с бесплатным аккаунтом GitHub, он сам её попросит. Нажмите кнопку или сделайте то же вручную:
+Marketplace встроен в Home Assistant и пришёл на смену HACS. Ему нужна связь с бесплатным аккаунтом GitHub, он сам её попросит. В первый раз он ещё покажет предупреждение: пока его не прочитать и не принять, установка не работает. Каждый пользователь Home Assistant делает это один раз. Нажмите кнопку или сделайте то же вручную:
 
 1. Откройте **Настройки** > **Marketplace** и выберите **Добавить по ссылке**.
 2. Введите `elgranat/ha-bluetti-lan` и подтвердите добавление.
