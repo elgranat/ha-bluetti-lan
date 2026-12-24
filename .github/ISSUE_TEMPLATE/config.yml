@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/elgranat/ha-bluetti-lan#readme
+    about: Installation, what the network must look like, and what is normal behaviour. Please look here first.

@@ -1,0 +1,69 @@
+name: New model
+description: A BLUETTI station that Bluetti LAN does not know yet
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A station of an unknown model stays connected to the BLUETTI cloud through Home Assistant, but no device is created for it.
+        Home Assistant shows a repair issue with the model text that the station reports, or with the one it connects with if it cannot be identified.
+
+        Adding a model needs somebody who owns the station and can compare every value with the BLUETTI app.
+  - type: input
+    id: model
+    attributes:
+      label: Model, as printed on the station
+    validations:
+      required: true
+  - type: input
+    id: text
+    attributes:
+      label: Model text in the repair issue
+      description: It can differ from the name on the station. Write "none" if there is no repair issue.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Bluetti LAN
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Version of Home Assistant
+      placeholder: 2026.12.3
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: |
+        In Home Assistant: **Settings** > **Devices & services** > **Bluetti LAN** > three-dot menu of the entry **Bluetti LAN** in the list (not the one at the top right) > **Download diagnostics**. Drag the file into this field.
+        Please download it while the station is connected and a minute or more after it has connected.
+
+        Of an unknown model the file holds only the model text and which blocks of registers the station sends (first register and length), no values and no
+        serial number; six or more digits in a row in the model text are replaced by dots.
+        If you also have a supported station, its values, settings and firmware versions are in the file, without its serial number, passwords, addresses
+        and Wi-Fi name. Home Assistant itself adds facts about your system, among them the time zone and the list of your custom integrations.
+        Please look through the file before you publish it.
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Can you help to test?
+      description: See "Adding a model" in CONTRIBUTING.md.
+      options:
+        - Yes, I can change files of the integration and compare the values
+        - Yes, if I get a version to test
+        - "No"
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: For example what the station and the BLUETTI app can do that the supported models cannot.

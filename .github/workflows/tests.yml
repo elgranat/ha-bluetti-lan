@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  unit:
+    name: Unit tests, without Home Assistant
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -B -m unittest discover -s unit
+        working-directory: tests
+
+  ha:
+    name: Tests in Home Assistant
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The version of Home Assistant is pinned in tests/Dockerfile.
+      - run: docker build -t bluetti-lan-test tests
+      - run: >-
+          docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1
+          -v "$PWD:/work:ro" -w /work/tests bluetti-lan-test
+          python -m pytest ha -q --tb=short

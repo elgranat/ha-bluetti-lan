@@ -1,0 +1,81 @@
+Bluetti LAN
+Copyright (c) 2026 elgranat. Distributed under the MIT License, see LICENSE.
+The license does not cover the BLUETTI mark in the icon, see Trademarks.
+
+
+Trademarks
+
+This is an unofficial project. It is not made, supported or approved by BLUETTI.
+The name BLUETTI, its logo and the names of its products belong to their owner.
+They are used here only to say which power stations the integration works with.
+
+The icon of this integration (custom_components/bluetti_lan/brand/icon.png and
+icon@2x.png) contains the triangle mark of BLUETTI. The mark belongs to BLUETTI.
+It is not covered by the MIT License of this project, which gives nobody a right
+to use it. The mark was taken from the official integration, see
+bluetti-official/bluetti-home-assistant below.
+
+
+Credits
+
+The code of this integration is its own. It builds on what these projects have
+found out and published. All of them use the MIT License; its text is the one in
+LICENSE, with the copyright lines given here.
+
+citroale90/ha-bluetti-local
+https://github.com/citroale90/ha-bluetti-local
+Copyright (c) 2025 Bluetti
+Copyright (c) 2026 citroale90 and contributors
+Taken from it: the exchange that a station starts after a cold start, before and
+beside MQTT: the form of its two frames and the answers to them, with the clock
+that runs eight hours behind UTC (custom_components/bluetti_lan/protocol.py).
+
+Patrick762/bluetti-bt-lib
+https://github.com/Patrick762/bluetti-bt-lib
+Copyright (c) 2025 Patrick762
+Taken from it: meanings of registers, among them the settings from 2011 to 2067.
+
+bluetti-community/bluetti-registers
+https://github.com/bluetti-community/bluetti-registers
+Copyright (c) 2026 Patrick762
+A fork of Patrick762/bluetti-registers.
+Taken from it: meanings of registers.
+
+JordiGrasvi/bluetti-elite200v2-mqtt
+https://github.com/JordiGrasvi/bluetti-elite200v2-mqtt
+Copyright (c) 2024 Bluetti Elite 200 V2 MQTT Bridge Contributors
+Taken from it: meanings of registers of the Elite 200 V2, among them the status
+bits in register 124.
+
+bluetti-official/bluetti-home-assistant
+https://github.com/bluetti-official/bluetti-home-assistant
+Copyright (c) 2025 Bluetti
+Taken from it: the meaning of the inverter states in register 161, and the mark
+in the icon, from custom_components/bluetti/brand/icon@2x.png.
+
+mikemccllstr/voltkeeper
+https://github.com/mikemccllstr/voltkeeper
+Copyright (c) 2026 Michael McCallister
+Taken from it: meanings of registers, among them 2006, 2013 and 2206, which are
+never written; and register values of an Elite 100 V2 without grid, from
+hardware-data/verify-ground-truth_EL100V2_2026-07-04T1759Z.yaml. The values are
+test data (DISCHARGE and OVERLOAD in tests/unit/golden.py) and not a part of the
+integration itself.
+
+Ellmondo/bluetti-bt-connect-lib
+https://github.com/Ellmondo/bluetti-bt-connect-lib
+Copyright (c) 2025 Patrick762
+Copyright (c) 2026 Ellmondo (modifications for Bluetti BT Connect)
+Taken from it: the layout of the schedule in registers 2029 to 2047, and the
+codes of the alarm bits.
+
+vitaliy-shatskiy/bluetti-watcher
+https://github.com/vitaliy-shatskiy/bluetti-watcher
+Copyright (c) 2026 Vitaliy Shatskiy
+Taken from it: the alarm registers 126 to 129 and 133 to 138 and their codes.
+
+sambarlick/bluetti-local
+https://github.com/sambarlick/bluetti-local
+Copyright (c) 2026 Samuel Myers
+Taken from it: values of a charging Elite 300, which show that register 104 is
+the time to full while the battery is charged. A test uses three of them.

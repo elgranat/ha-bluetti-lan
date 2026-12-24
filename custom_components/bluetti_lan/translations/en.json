@@ -1,0 +1,456 @@
+{
+  "title": "Bluetti LAN",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bluetti LAN",
+        "description": "The home DNS must answer the name of the cloud server chosen below and iot.bluettipower.com with the address of Home Assistant. A station appears here after it has connected again: wait about 10 minutes after the change of the DNS, then restart the router or the Wi-Fi access point. Do not switch the station off for this, that would cut its loads. From then on the BLUETTI app reaches the stations only through Home Assistant: remove the DNS entry before you disable or remove this integration.",
+        "data": {
+          "cloud": "Cloud server",
+          "port": "Port"
+        },
+        "data_description": {
+          "cloud": "The region in which the stations are registered. With a wrong one the BLUETTI app may not reach them.",
+          "port": "The stations always connect to port 18760. Change it only if something in between forwards another port."
+        }
+      },
+      "reconfigure": {
+        "title": "Bluetti LAN",
+        "description": "After a change the open connections are closed; the stations connect again by themselves. The home DNS must answer the name of the chosen cloud server and iot.bluettipower.com with the address of Home Assistant.",
+        "data": {
+          "cloud": "Cloud server",
+          "port": "Port"
+        },
+        "data_description": {
+          "cloud": "The region in which the stations are registered. With a wrong one the BLUETTI app may not reach them.",
+          "port": "The stations always connect to port 18760. Change it only if something in between forwards another port."
+        }
+      }
+    },
+    "error": {
+      "port_in_use": "This port is already in use."
+    }
+  },
+  "selector": {
+    "cloud": {
+      "options": {
+        "iotde": "Europe (iotde.bluettipower.com)",
+        "iotus": "United States (iotus.bluettipower.com)",
+        "iot": "No region (iot.bluettipower.com)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery_level": {
+        "name": "Battery level"
+      },
+      "ac_output_power": {
+        "name": "AC output power"
+      },
+      "dc_output_power": {
+        "name": "DC output power"
+      },
+      "pv_power": {
+        "name": "Solar power"
+      },
+      "grid_power": {
+        "name": "Grid power"
+      },
+      "charging_state": {
+        "name": "Charging state",
+        "state": {
+          "idle": "Idle",
+          "charging": "Charging",
+          "discharging": "Discharging"
+        }
+      },
+      "inverter_state": {
+        "name": "Inverter state",
+        "state": {
+          "off": "Off",
+          "off_grid": "Off-grid",
+          "bypass": "Bypass",
+          "grid": "On grid",
+          "grid_charging": "Charging from the grid",
+          "grid_discharging": "Discharging on grid",
+          "fault": "Fault",
+          "off_grid_fault": "Off-grid fault"
+        }
+      },
+      "time_remaining": {
+        "name": "Time remaining"
+      },
+      "time_to_full": {
+        "name": "Time to full"
+      },
+      "grid_voltage": {
+        "name": "Grid voltage"
+      },
+      "grid_current": {
+        "name": "Grid current"
+      },
+      "grid_frequency": {
+        "name": "Grid frequency"
+      },
+      "output_voltage": {
+        "name": "Output voltage"
+      },
+      "output_current": {
+        "name": "Output current"
+      },
+      "output_frequency": {
+        "name": "Output frequency"
+      },
+      "ac_output_energy": {
+        "name": "AC output energy"
+      },
+      "dc_output_energy": {
+        "name": "DC output energy"
+      },
+      "pv_energy": {
+        "name": "Solar energy"
+      },
+      "grid_energy": {
+        "name": "Grid energy"
+      },
+      "battery_temperature": {
+        "name": "Battery temperature"
+      },
+      "battery_health": {
+        "name": "Battery health"
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      },
+      "battery_current": {
+        "name": "Battery current"
+      },
+      "battery_power": {
+        "name": "Battery power"
+      },
+      "cell_voltage_min": {
+        "name": "Lowest cell voltage"
+      },
+      "cell_voltage_max": {
+        "name": "Highest cell voltage"
+      },
+      "cell_voltage_spread": {
+        "name": "Cell voltage spread"
+      },
+      "cell": {
+        "name": "Cell {number}"
+      },
+      "battery_temperature_min": {
+        "name": "Lowest battery temperature"
+      },
+      "battery_temperature_max": {
+        "name": "Highest battery temperature"
+      },
+      "battery_temperature_sensor": {
+        "name": "Battery temperature sensor {number}"
+      },
+      "battery_capacity": {
+        "name": "Battery capacity"
+      },
+      "battery_maintenance": {
+        "name": "Battery maintenance",
+        "state": {
+          "not_needed": "Not needed",
+          "due": "Due",
+          "in_progress": "In progress",
+          "finished": "Finished",
+          "stopped": "Stopped",
+          "conditions_not_met": "Due, conditions not met"
+        }
+      },
+      "pv_voltage": {
+        "name": "Solar voltage"
+      },
+      "pv_current": {
+        "name": "Solar current"
+      },
+      "inverter_power": {
+        "name": "Inverter power"
+      },
+      "dc_5v_power": {
+        "name": "5 V output power"
+      },
+      "dc_5v_current": {
+        "name": "5 V output current"
+      },
+      "dc_12v_power": {
+        "name": "12 V output power"
+      },
+      "dc_12v_current": {
+        "name": "12 V output current"
+      },
+      "dc_24v_power": {
+        "name": "24 V output power"
+      },
+      "dc_24v_current": {
+        "name": "24 V output current"
+      },
+      "max_grid_current": {
+        "name": "Grid current limit"
+      },
+      "max_discharge_current": {
+        "name": "Discharge current limit"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
+      "firmware_arm": {
+        "name": "ARM firmware"
+      },
+      "firmware_dsp": {
+        "name": "DSP firmware"
+      },
+      "firmware_bms": {
+        "name": "BMS firmware"
+      },
+      "firmware_iot": {
+        "name": "IoT firmware"
+      },
+      "schedule_slot": {
+        "name": "Schedule slot {number}",
+        "state_attributes": {
+          "action": {
+            "name": "Action",
+            "state": {
+              "off": "Off",
+              "charge": "Charge",
+              "discharge": "Discharge",
+              "standby": "Standby"
+            }
+          }
+        }
+      },
+      "last_report": {
+        "name": "Last report"
+      },
+      "work_mode": {
+        "name": "Work mode",
+        "state": {
+          "custom": "Custom",
+          "self_use": "Self-consumption",
+          "backup": "Backup",
+          "savings": "Savings"
+        }
+      },
+      "charging_mode": {
+        "name": "Charging mode",
+        "state": {
+          "standard": "Standard",
+          "silent": "Silent",
+          "turbo": "Turbo",
+          "custom": "Custom"
+        }
+      },
+      "eco_dc_hours": {
+        "name": "DC eco delay",
+        "state": {
+          "1": "1 h",
+          "2": "2 h",
+          "3": "3 h",
+          "4": "4 h"
+        }
+      },
+      "eco_dc_power": {
+        "name": "DC eco threshold"
+      },
+      "eco_ac_hours": {
+        "name": "AC eco delay",
+        "state": {
+          "1": "1 h",
+          "2": "2 h",
+          "3": "3 h",
+          "4": "4 h"
+        }
+      },
+      "eco_ac_power": {
+        "name": "AC eco threshold"
+      },
+      "soc_low": {
+        "name": "Lower charge limit"
+      },
+      "soc_high": {
+        "name": "Upper charge limit"
+      },
+      "screen_timeout": {
+        "name": "Screen timeout",
+        "state": {
+          "30_seconds": "30 seconds",
+          "1_minute": "1 minute",
+          "5_minutes": "5 minutes",
+          "never": "Never"
+        }
+      }
+    },
+    "binary_sensor": {
+      "grid": {
+        "name": "Grid"
+      },
+      "pv_input": {
+        "name": "Solar input"
+      },
+      "cloud": {
+        "name": "Cloud connection"
+      },
+      "connection": {
+        "name": "Connection"
+      },
+      "station_problem": {
+        "name": "Station fault",
+        "state_attributes": {
+          "codes": {
+            "name": "Codes"
+          }
+        }
+      },
+      "schedule": {
+        "name": "Schedule"
+      },
+      "ac_output": {
+        "name": "AC output"
+      },
+      "dc_output": {
+        "name": "DC output"
+      },
+      "eco_dc": {
+        "name": "DC eco mode"
+      },
+      "eco_ac": {
+        "name": "AC eco mode"
+      },
+      "power_lifting": {
+        "name": "Power lifting"
+      }
+    },
+    "switch": {
+      "ac_output": {
+        "name": "AC output"
+      },
+      "dc_output": {
+        "name": "DC output"
+      },
+      "eco_dc": {
+        "name": "DC eco mode"
+      },
+      "eco_ac": {
+        "name": "AC eco mode"
+      },
+      "power_lifting": {
+        "name": "Power lifting"
+      }
+    },
+    "select": {
+      "work_mode": {
+        "name": "Work mode",
+        "state": {
+          "custom": "Custom",
+          "self_use": "Self-consumption",
+          "backup": "Backup",
+          "savings": "Savings"
+        }
+      },
+      "charging_mode": {
+        "name": "Charging mode",
+        "state": {
+          "standard": "Standard",
+          "silent": "Silent",
+          "turbo": "Turbo",
+          "custom": "Custom"
+        }
+      },
+      "eco_dc_hours": {
+        "name": "DC eco delay",
+        "state": {
+          "1": "1 h",
+          "2": "2 h",
+          "3": "3 h",
+          "4": "4 h"
+        }
+      },
+      "eco_ac_hours": {
+        "name": "AC eco delay",
+        "state": {
+          "1": "1 h",
+          "2": "2 h",
+          "3": "3 h",
+          "4": "4 h"
+        }
+      },
+      "screen_timeout": {
+        "name": "Screen timeout",
+        "state": {
+          "30_seconds": "30 seconds",
+          "1_minute": "1 minute",
+          "5_minutes": "5 minutes",
+          "never": "Never"
+        }
+      }
+    },
+    "number": {
+      "eco_dc_power": {
+        "name": "DC eco threshold"
+      },
+      "eco_ac_power": {
+        "name": "AC eco threshold"
+      },
+      "soc_low": {
+        "name": "Lower charge limit"
+      },
+      "soc_high": {
+        "name": "Upper charge limit"
+      }
+    }
+  },
+  "exceptions": {
+    "offline": {
+      "message": "The station is not connected, the command was not sent."
+    },
+    "busy": {
+      "message": "The previous command is not finished yet."
+    },
+    "refused": {
+      "message": "The station does not accept this value."
+    },
+    "unsupported": {
+      "message": "The station does not have this setting."
+    },
+    "not_ready": {
+      "message": "The other charge limit is not known yet. Try again in half a minute."
+    },
+    "soc_order": {
+      "message": "The lower charge limit must be at least 5 % below the upper one."
+    },
+    "unconfirmed": {
+      "message": "The station did not confirm the command. It may still have been carried out: check the state."
+    },
+    "still_connected": {
+      "message": "The station is connected or was connected less than 90 seconds ago. Take it off the Wi-Fi, wait and try again."
+    },
+    "port_in_use": {
+      "message": "Port {port} is already in use."
+    }
+  },
+  "issues": {
+    "unknown_model": {
+      "title": "Unknown BLUETTI model",
+      "description": "A station reports a model that this integration does not know: {models}. It stays connected to the BLUETTI cloud, but no device is created for it. To have the model added, report it together with the diagnostics of this integration."
+    },
+    "serial_mismatch": {
+      "title": "The serial numbers of a BLUETTI station do not match",
+      "description": "A station connects with one serial number and reports another one. Model: {models}. It stays connected to the BLUETTI cloud, but its data are not used and it cannot be controlled here. Please report this together with the diagnostics of this integration."
+    },
+    "unusable_serial": {
+      "title": "The serial number of a BLUETTI station cannot be used",
+      "description": "A station connects with a serial number that does not consist of 6 to 20 digits. Model: {models}. It stays connected to the BLUETTI cloud, but no device is created for it. Please report this together with the diagnostics of this integration."
+    },
+    "unidentified": {
+      "title": "A BLUETTI station cannot be identified",
+      "description": "A station sends data, but no report from which this integration can read the model and the serial number. Model by the name of its connection: {models}. It stays connected to the BLUETTI cloud, but no device is created for it. Please report this together with the diagnostics of this integration."
+    }
+  }
+}

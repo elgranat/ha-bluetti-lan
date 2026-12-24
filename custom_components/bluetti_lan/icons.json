@@ -1,0 +1,167 @@
+{
+  "entity": {
+    "sensor": {
+      "ac_output_power": {
+        "default": "mdi:power-socket-eu"
+      },
+      "dc_output_power": {
+        "default": "mdi:usb-port"
+      },
+      "pv_power": {
+        "default": "mdi:solar-power"
+      },
+      "grid_power": {
+        "default": "mdi:transmission-tower"
+      },
+      "charging_state": {
+        "default": "mdi:battery-charging"
+      },
+      "inverter_state": {
+        "default": "mdi:sine-wave"
+      },
+      "time_remaining": {
+        "default": "mdi:timer-sand"
+      },
+      "time_to_full": {
+        "default": "mdi:battery-charging-high"
+      },
+      "pv_energy": {
+        "default": "mdi:solar-power-variant"
+      },
+      "grid_energy": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "battery_health": {
+        "default": "mdi:battery-heart-variant"
+      },
+      "cell_voltage_spread": {
+        "default": "mdi:arrow-expand-vertical"
+      },
+      "battery_capacity": {
+        "default": "mdi:battery-high"
+      },
+      "battery_maintenance": {
+        "default": "mdi:battery-sync"
+      },
+      "firmware_arm": {
+        "default": "mdi:chip"
+      },
+      "firmware_dsp": {
+        "default": "mdi:chip"
+      },
+      "firmware_bms": {
+        "default": "mdi:chip"
+      },
+      "firmware_iot": {
+        "default": "mdi:chip"
+      },
+      "schedule_slot": {
+        "default": "mdi:calendar-clock"
+      },
+      "work_mode": {
+        "default": "mdi:cog-transfer"
+      },
+      "charging_mode": {
+        "default": "mdi:battery-charging-medium"
+      },
+      "eco_dc_hours": {
+        "default": "mdi:timer-outline"
+      },
+      "eco_dc_power": {
+        "default": "mdi:leaf"
+      },
+      "eco_ac_hours": {
+        "default": "mdi:timer-outline"
+      },
+      "eco_ac_power": {
+        "default": "mdi:leaf"
+      },
+      "soc_low": {
+        "default": "mdi:battery-low"
+      },
+      "soc_high": {
+        "default": "mdi:battery-high"
+      },
+      "screen_timeout": {
+        "default": "mdi:monitor"
+      }
+    },
+    "binary_sensor": {
+      "grid": {
+        "default": "mdi:transmission-tower"
+      },
+      "pv_input": {
+        "default": "mdi:solar-power"
+      },
+      "cloud": {
+        "default": "mdi:cloud"
+      },
+      "ac_output": {
+        "default": "mdi:power-socket-eu"
+      },
+      "dc_output": {
+        "default": "mdi:usb-port"
+      },
+      "eco_dc": {
+        "default": "mdi:leaf"
+      },
+      "eco_ac": {
+        "default": "mdi:leaf"
+      },
+      "power_lifting": {
+        "default": "mdi:arm-flex"
+      },
+      "schedule": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "switch": {
+      "ac_output": {
+        "default": "mdi:power-socket-eu"
+      },
+      "dc_output": {
+        "default": "mdi:usb-port"
+      },
+      "eco_dc": {
+        "default": "mdi:leaf"
+      },
+      "eco_ac": {
+        "default": "mdi:leaf"
+      },
+      "power_lifting": {
+        "default": "mdi:arm-flex"
+      }
+    },
+    "select": {
+      "work_mode": {
+        "default": "mdi:cog-transfer"
+      },
+      "charging_mode": {
+        "default": "mdi:battery-charging-medium"
+      },
+      "eco_dc_hours": {
+        "default": "mdi:timer-outline"
+      },
+      "eco_ac_hours": {
+        "default": "mdi:timer-outline"
+      },
+      "screen_timeout": {
+        "default": "mdi:monitor"
+      }
+    },
+    "number": {
+      "eco_dc_power": {
+        "default": "mdi:leaf"
+      },
+      "eco_ac_power": {
+        "default": "mdi:leaf"
+      },
+      "soc_low": {
+        "default": "mdi:battery-low"
+      },
+      "soc_high": {
+        "default": "mdi:battery-high"
+      }
+    }
+  }
+}

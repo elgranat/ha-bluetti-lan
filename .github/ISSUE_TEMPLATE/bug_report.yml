@@ -1,0 +1,74 @@
+name: Bug report
+description: Something does not work with an Elite 200 V2 or Elite 100 V2
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is an unofficial project. BLUETTI cannot help with it.
+        For a station of another model, use the form "New model".
+  - type: input
+    id: version
+    attributes:
+      label: Version of Bluetti LAN
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Version of Home Assistant
+      placeholder: 2026.12.3
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model of the station
+      multiple: true
+      options:
+        - Elite 200 V2
+        - Elite 100 V2
+        - No device appears
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: How do the stations get to Home Assistant?
+      options:
+        - A DNS entry in the router or in a DNS server
+        - A port redirect in the router
+        - Something else (please describe below)
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: Also say when it began, whether the internet was up, and whether the BLUETTI app shows the same.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: |
+        In Home Assistant: **Settings** > **Devices & services** > **Bluetti LAN** > three-dot menu of the entry **Bluetti LAN** in the list (not the one at the top right) > **Download diagnostics**. Drag the file into this field.
+
+        The integration leaves out the serial numbers, passwords, addresses and the Wi-Fi name of the stations; they are numbered 1, 2, 3.
+        The file does hold the measured values, energy counters, settings and firmware versions of the stations and the public address of the BLUETTI cloud.
+        Of registers whose meaning is not known it holds no values, only where a block begins and how long it is.
+        Home Assistant itself adds facts about your system, among them the time zone and the list of your custom integrations.
+        Please look through the file before you publish it.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Lines with `bluetti_lan` from **Settings** > **System** > **Logs**. The log names a station by its model and the last four digits of its serial number,
+        for example `Elite 200 V2 0123`. Replace these digits if you do not want to publish them.
+      render: text
