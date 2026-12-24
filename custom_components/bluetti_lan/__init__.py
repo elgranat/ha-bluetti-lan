@@ -9,7 +9,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er, 
 from homeassistant.helpers.storage import Store
 
 from .const import CLOUDS, CONF_CLOUD, DOMAIN, ISSUE_TRACKER
-from .registers import CELL_COUNTS, CONTROLS, MODELS
+from .registers import CELL_COUNTS, CONTROLS, MODELS, is_writable
 from .relay import CLOUD_HOSTS, Cloud, Relay
 from .station import Settings, Station
 
@@ -29,7 +29,7 @@ def _checked(saved) -> dict:
 
     stations = {}
     for serial, known in part("stations").items():
-        if isinstance(known, dict) and isinstance(model := known.get("model"), str) and model in MODELS:
+        if isinstance(known, dict) and (model := known.get("model")) in MODELS.values():
             cells = known.get("cells")
             stations[serial] = {"model": model, "cells": cells if type(cells) is int and cells in CELL_COUNTS else None}
     addresses = {host: address for host, address in part("addresses").items()
@@ -61,6 +61,7 @@ class BluettiData:
     def update(self, station: Station) -> None:
         """A new station, or its cell count or version became known."""
         self.save()
+        _remove_other_forms(self.hass, self.entry, station)  # it may not have been in the store
         if station.firmware:
             registry = dr.async_get(self.hass)
             device = registry.async_get_device_by_identifier((DOMAIN, station.serial), self.entry.entry_id)
@@ -108,12 +109,12 @@ type BluettiConfigEntry = ConfigEntry[BluettiData]
 
 
 @callback
-def _remove_other_forms(hass: HomeAssistant, entry: BluettiConfigEntry) -> None:
-    """A control changes its platform when its write gets verified: remove the entity of the former platform."""
-    unused = {(c.read_only_platform if c.verified else c.platform, c.key) for c in CONTROLS}
+def _remove_other_forms(hass: HomeAssistant, entry: BluettiConfigEntry, station: Station) -> None:
+    """A control changes its platform when its write or its model gets verified: remove the entity of the former platform."""
+    unused = {(c.read_only_platform if is_writable(station, c) else c.platform, f"{station.serial}_{c.key}") for c in CONTROLS}
     registry = er.async_get(hass)
     for known in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if (known.domain, known.unique_id.partition("_")[2]) in unused:
+        if (known.domain, known.unique_id) in unused:
             registry.async_remove(known.entity_id)
 
 
@@ -127,8 +128,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> N
     cloud = Cloud(Settings, host, data.addresses.get(host), data.new_address)
     data.relay = relay = Relay(Settings, cloud, data.update, data.show_issues)
     for serial, station in known["stations"].items():
-        relay.add(serial, station["model"], station["cells"])
-    _remove_other_forms(hass, entry)
+        _remove_other_forms(hass, entry, relay.add(serial, station["model"], station["cells"]))
     entry.async_on_unload(data.delete_issues)
     entry.runtime_data = data
     port = entry.data[CONF_PORT]

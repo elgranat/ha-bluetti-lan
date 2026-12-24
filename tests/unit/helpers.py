@@ -55,10 +55,17 @@ def publish(payload, serial=SERIAL, model="Elite 200 V2"):
     return p.packet(0x30, len(name).to_bytes(2, "big") + name + payload)
 
 
-def report(start, values, **station):
+def report(start, values, address=1, **station):
     data = b"".join(v.to_bytes(2, "big") for v in values)
-    modbus = b"\1\x10" + start.to_bytes(2, "big") + len(values).to_bytes(2, "big") + bytes([len(data)]) + data
+    modbus = bytes([address, 0x10]) + start.to_bytes(2, "big") + len(values).to_bytes(2, "big") + bytes([len(data)]) + data
     return publish(b"\1\xf8" + bytes(8) + modbus + p.crc16(modbus), **station)
+
+
+def read_reply(start, values, address=1, **station):
+    """The answer to a read request, as the phone app sends them."""
+    data = b"".join(v.to_bytes(2, "big") for v in values)
+    modbus = bytes([address, 3, len(data)]) + data
+    return publish(b"\1\xf8\0" + start.to_bytes(2, "big") + bytes(5) + modbus + p.crc16(modbus), **station)
 
 
 def event(text, **station):

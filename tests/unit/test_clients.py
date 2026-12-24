@@ -4,11 +4,16 @@ import types
 import unittest
 
 from helpers import (
-    CONNACK, CONNECT, PING, PONG, SERIAL, SERIAL_100, SUBACK, closed, event, expect, main_report, p, publish, relay_module, report,
-    subscribe, topic, until)
+    CONNACK, CONNECT, GOLDEN, PING, PONG, SERIAL, SERIAL_100, SUBACK, closed, event, expect, frames_of, identity_words, main_report, p,
+    publish, read_reply, registers, relay_module, report, subscribe, topic, until)
 from test_relay import AC, DC, HELLO, RelayCase, settings
 
 BLANK = {f"r{reg}": 0 for reg in range(110, 120)}
+
+
+def published(start, length, value=0):
+    """What the diagnostics hold of a block with this value everywhere."""
+    return {str(reg): value for reg in range(start, start + length) if reg in registers.PUBLISHED}
 
 
 class OddCase(RelayCase):
@@ -49,7 +54,8 @@ class RejectedTest(OddCase):
             _, writer = await self.connect()
             await self.reports_and_ping(writer, main_report("AC300"), main_report("AC300"), report(2000, [1] * 30))
         self.assertEqual(list(self.relay.rejected.values()), [
-            {"reason": "unknown_model", "model": "AC300", "count": 2, "blocks": {100: 78, 2000: 30}}])
+            {"reason": "unknown_model", "model": "AC300", "count": 2, "blocks": {100: 78, 2000: 30},
+             "registers": {**published(100, 78), "102": 50, **published(2000, 30, 1)}}])
         self.assertEqual(self.told, [["unknown_model"]])
         self.assertEqual(self.relay.stations, {})
 
@@ -215,6 +221,256 @@ class RejectedTest(OddCase):
         for i in range(300):
             self.relay.warn_once(i, "text")
         self.assertLessEqual(len(self.relay.warned), 100)
+
+
+class UnusableDiagnosticsTest(OddCase):
+    """What the diagnostics tell about a station that cannot be used, and what never gets there."""
+
+    known = False
+
+    @property
+    def session(self):
+        session, = self.relay.sessions
+        return session
+
+    async def leave(self, writer):
+        writer.close()
+        await until(lambda: not self.relay.sessions)
+
+    async def test_the_values_of_an_unknown_model_are_the_last_ones_of_all_its_reports(self):
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, report(2011, [1, 1]), report(1314, [2300]), report(2011, [0]))
+        self.assertEqual(self.relay.rejected, {})
+        await self.reports_and_ping(writer, main_report("AC300", r102=70))
+        self.assertEqual(self.relay.rejected[SERIAL]["registers"], {
+            "2011": 0, "2012": 1, "1314": 2300, **published(100, 78), "102": 70})
+        await self.reports_and_ping(writer, report(102, [69]), report(1314, [2310]))
+        found = self.relay.rejected[SERIAL]["registers"]
+        self.assertEqual((found["102"], found["1314"], found["2012"]), (69, 2310, 1))
+
+    async def test_no_values_when_the_serial_differs(self):
+        """Neither of an unknown model nor of a known one."""
+        for model, reason in (("AC300", "unknown_model"), ("EL100V2", "serial_mismatch")):
+            self.relay.rejected.clear()
+            _, writer = await self.connect()
+            await self.reports_and_ping(
+                writer, report(2011, [1, 1]), main_report(model, SERIAL_100, topic_serial=SERIAL), report(1314, [2300]))
+            self.assertIsNone(self.session.values)
+            self.assertEqual(self.relay.rejected, {SERIAL: {
+                "reason": reason, "model": model, "count": 1, "blocks": {2011: 2, 100: 78, 1314: 1}}})
+            await self.leave(writer)
+
+    async def test_values_go_when_the_serial_is_no_longer_right(self):
+        for serial in (SERIAL, SERIAL_100):
+            _, writer = await self.connect()
+            await self.reports_and_ping(writer, main_report("AC300", serial, topic_serial=SERIAL))
+            self.assertEqual("registers" in self.relay.rejected[SERIAL], serial == SERIAL)
+            await self.leave(writer)
+        self.assertEqual(self.relay.rejected[SERIAL]["count"], 2)
+
+    async def test_no_values_when_the_topic_has_an_unusable_serial(self):
+        """Not even when another topic of the same connection has a good one."""
+        for sub, pub in (("EL1234567", "EL1234567"), (SERIAL, "EL1234567"), ("EL1234567", SERIAL)):
+            self.relay.rejected.clear()
+            _, writer = await self.connect(CONNECT + subscribe(topic(serial=sub)))
+            await self.reports_and_ping(writer, report(2011, [1, 1], serial=pub), main_report("AC300", topic_serial=pub),
+                                        report(1314, [2300], serial=pub), report(7, [5], 0, serial=pub))
+            self.assertIsNone(self.session.values)
+            record, = self.relay.rejected.values()
+            self.assertEqual((record["reason"], record.keys() & {"registers", "other_addresses"}), ("unusable_serial", set()))
+            await self.leave(writer)
+
+    async def test_no_values_in_an_older_record_of_another_reason(self):
+        """A station that comes late with its identity takes up the record that is there."""
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, main_report(serial=SERIAL_100, topic_serial=SERIAL))
+        await self.leave(writer)
+        self.relay.s = settings(identify=0.2)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, report(1314, [2300]))
+        await until(lambda: self.session.rejected)
+        await self.reports_and_ping(writer, main_report("AC300"), report(1314, [2310]))
+        self.assertIsNone(self.session.values)
+        self.assertEqual(self.relay.rejected, {SERIAL: {
+            "reason": "serial_mismatch", "model": "Elite 200 V2", "count": 2, "blocks": {100: 78, 1314: 1}}})
+
+    async def test_private_and_unknown_registers_are_dropped_at_once(self):
+        """A whole station with invented private texts; its main report comes last."""
+        golden = {**GOLDEN["Elite 100 V2"], "text": "AC300", "serial": SERIAL}
+        first, main, *others = frames_of(golden, "AC300")
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, first, *others)
+        sent = {str(reg) for start, size in golden["blocks"] for reg in range(start, start + size) if reg in registers.PUBLISHED}
+        self.assertEqual(set(self.session.values), {reg for reg in sent if not 100 <= int(reg) < 200})
+        await self.reports_and_ping(writer, main)
+        self.assertEqual(self.session.values, {})
+        found = self.relay.rejected[SERIAL]["registers"]
+        self.assertEqual(set(found), sent)
+        self.assertFalse([reg for reg in found if registers.is_masked(int(reg))])
+        self.assertEqual((found["2005"], found["1314"], found["11014"]), (4, 2310, 15982))
+
+    async def test_frames_from_another_address(self):
+        frames = (report(100, [5] * 78, 0), report(1300, [5] * 31, 0), report(6100, [5] * 90, 41),
+                  read_reply(2000, [5] * 30, 0), publish(b"\1\xf9" + bytes(20)))
+        others = {"0": {100: 78, 1300: 31}, "41": {6100: 90}}
+        self.relay.s = settings(identify=0.2)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, *frames)
+        await until(lambda: self.relay.rejected)
+        self.assertEqual(self.relay.rejected, {SERIAL: {
+            "reason": "unidentified", "model": "Elite 200 V2", "count": 1, "blocks": {}, "other_addresses": others}})
+        await self.reports_and_ping(writer, report(7, [5], 0))
+        others["0"][7] = 1
+        self.assertEqual(self.relay.rejected[SERIAL]["other_addresses"], others)
+        await self.leave(writer)
+        self.relay.s = settings()
+        for model, serial, reason in (("AC300", SERIAL, "unknown_model"), ("EL100V2", SERIAL_100, "serial_mismatch")):
+            self.relay.rejected.clear()
+            _, writer = await self.connect()
+            await self.reports_and_ping(writer, *frames, main_report(model, serial, topic_serial=SERIAL), report(7, [5], 0))
+            record = self.relay.rejected[SERIAL]
+            self.assertEqual((record["reason"], record["blocks"]), (reason, {100: 78}))
+            self.assertEqual(record.get("other_addresses"), others if reason == "unknown_model" else None)
+            await self.leave(writer)
+
+    async def test_the_number_of_blocks_is_bounded(self):
+        def size():
+            record = self.relay.rejected[SERIAL]
+            return len(record["blocks"]) + sum(map(len, record["other_addresses"].values()))
+        for start, number in ((1000, 61), (2000, 100)):  # each connection adds its own to the same record
+            _, writer = await self.connect()
+            before = [report(start + i, [1], address) for i in range(20) for address in (1, 0, 41)]
+            await self.reports_and_ping(writer, *before, main_report("AC300"))
+            self.assertEqual(size(), number)
+            await self.leave(writer)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, *(report(3000 + i, [1], i % 2) for i in range(250)))
+        noted = self.session.noted                       # before it is known who that is
+        self.assertEqual(len(noted["blocks"]) + len(noted["other_addresses"]["0"]), 100)
+        await self.reports_and_ping(writer, main_report("AC300"), *(report(4000 + i, [1], i % 2) for i in range(250)))
+        self.assertEqual(size(), 100)
+
+    async def test_a_known_station_that_connects_again_gets_new_values(self):
+        """Its record is taken up at once, or before the main report if that comes late."""
+        told = []
+        self.relay.on_rejected = lambda: told.append(1)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, main_report("AC300", r102=50), report(1314, [2300]))
+        record = self.relay.rejected[SERIAL]
+        await self.leave(writer)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, report(1314, [2310]), main_report("AC300", r102=49))
+        self.assertEqual((record["registers"]["102"], record["registers"]["1314"]), (49, 2310))
+        await self.leave(writer)
+        self.relay.s = settings(identify=0.2)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, report(1314, [2320]))
+        await until(lambda: self.session.rejected)
+        self.assertIs(self.session.rejected, record)
+        self.assertEqual(record["registers"]["1314"], 2310)  # not yet known who that is
+        await self.reports_and_ping(writer, main_report("AC300", r102=48))
+        self.assertEqual((record["registers"]["102"], record["registers"]["1314"]), (48, 2320))
+        self.assertEqual((list(self.relay.rejected.values()), record["count"], len(told)), ([record], 3, 1))
+
+    async def test_another_address_is_no_sign_of_life(self):
+        station = self.relay.add(SERIAL, "Elite 200 V2", 12)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, main_report(r102=55))
+        before = station.last_data, self.session.data_at, station.last_report, dict(station.regs), dict(station.blocks)
+        await asyncio.sleep(0.05)
+        await self.reports_and_ping(writer, report(100, [7] * 78, 0), report(102, [7], 41))
+        self.assertEqual((station.last_data, self.session.data_at, station.last_report, station.regs, station.blocks), before)
+        self.assertEqual((self.relay.rejected, station.regs[102]), ({}, 55))
+
+    async def test_values_are_held_only_until_the_station_is_known(self):
+        for stored in (False, True):
+            self.relay.stations.clear()
+            if stored:
+                self.relay.add(SERIAL, "Elite 200 V2", 12)
+            _, writer = await self.connect()
+            await self.reports_and_ping(writer, report(1314, [2300]))
+            self.assertEqual(self.session.values, {"1314": 2300})
+            await self.reports_and_ping(writer, main_report())
+            self.assertIsNone(self.session.values)
+            await self.reports_and_ping(writer, report(1314, [2310]))
+            self.assertIsNone(self.session.values)
+            self.assertEqual(self.relay.rejected, {})
+            await self.leave(writer)
+
+    async def test_values_of_an_unidentified_station_stay_out_of_the_record(self):
+        self.relay.s = settings(identify=0.2)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, report(1314, [2300]))
+        await until(lambda: self.relay.rejected)
+        await self.reports_and_ping(writer, report(1300, [500]))
+        self.assertEqual(self.relay.rejected[SERIAL], {
+            "reason": "unidentified", "model": "Elite 200 V2", "count": 1, "blocks": {1314: 1, 1300: 1}})
+        await self.reports_and_ping(writer, main_report("AC300"))
+        self.assertEqual(self.relay.rejected[SERIAL]["registers"], {"1314": 2300, "1300": 500, **published(100, 78), "102": 50})
+
+    async def test_no_values_from_the_answer_to_a_read_request(self):
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, read_reply(1314, [2300]), main_report("AC300"), read_reply(1300, [500]))
+        record = self.relay.rejected[SERIAL]
+        self.assertEqual(record["blocks"], {1314: 1, 100: 78, 1300: 1})
+        self.assertEqual(record["registers"], {**published(100, 78), "102": 50})
+
+    async def test_an_answer_without_its_first_register_says_nothing(self):
+        """Only the tested models are known to name it in the header. Here it is 0 or 100, and the block holds a Wi-Fi name."""
+        private = [0] * 100 + [0x4141] * 78
+        for answer in (read_reply(0, private[58:]), read_reply(100, private[100:])):  # each has something at 110-119
+            _, writer = await self.connect()
+            await self.reports_and_ping(writer, answer)
+            self.assertEqual((self.relay.rejected, self.relay.stations, self.session.values), ({}, {}, {}))
+            await self.leave(writer)
+        _, writer = await self.connect()
+        self.assertEqual((self.relay.rejected, self.relay.stations, self.session.values), ({}, {}, {}))
+        await self.reports_and_ping(writer, main_report("AC300"), read_reply(100, private[100:]))
+        record = self.relay.rejected[SERIAL]
+        self.assertEqual((record["model"], record["registers"]), ("AC300", {**published(100, 78), "102": 50}))
+        await self.leave(writer)
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, main_report("PR200V2", r102=77))
+        station = self.relay.stations[SERIAL]
+        before = dict(station.regs)
+        await self.reports_and_ping(writer, read_reply(100, private[100:]), read_reply(100, private[100:109]), read_reply(13000, [5] * 40))
+        self.assertEqual((station.regs, self.relay.rejected, station.session), (before, {}, self.session))
+        self.assertEqual(station.blocks, {100: 9, 13000: 40})  # the last lengths; no values
+
+    async def test_an_answer_of_a_tested_model_is_used(self):
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, main_report(r102=55), read_reply(102, [54]))
+        self.assertEqual(self.relay.stations[SERIAL].regs[102], 54)
+
+    async def test_an_answer_before_the_main_report(self):
+        """It identifies a tested station, but not an experimental one."""
+        words = [0] * 78
+        words[2] = 54
+        for model, known in (("EL200V2", True), ("PR200V2", False)):
+            self.relay.stations.clear()
+            words[10:20] = identity_words(model, SERIAL)
+            _, writer = await self.connect()
+            await self.reports_and_ping(writer, read_reply(100, words))
+            self.assertEqual(([s.regs[102] for s in self.relay.stations.values()], self.relay.rejected), ([54] if known else [], {}))
+            await self.leave(writer)
+
+    async def test_an_answer_of_a_stored_tested_station_before_its_main_report(self):
+        station = self.relay.add(SERIAL, "Elite 200 V2")
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, read_reply(102, [53]))
+        self.assertEqual(station.regs[102], 53)
+
+    async def test_a_main_report_that_is_not_filled_yet_is_not_held(self):
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, main_report(**BLANK, r102=77))
+        self.assertEqual((self.session.values, self.session.noted), ({}, {"blocks": {100: 78}}))
+
+    async def test_no_values_when_there_are_too_many_records(self):
+        for i in range(20):
+            self.relay.reject("unknown_model", "AC300", str(10**12 + i))
+        _, writer = await self.connect()
+        await self.reports_and_ping(writer, report(1314, [2300]), main_report("AC300"), report(1314, [2300]))
+        self.assertEqual((len(self.relay.rejected), self.session.rejected, self.session.values), (20, None, None))
 
 
 class IdentityTest(OddCase):

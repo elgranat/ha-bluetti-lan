@@ -1,12 +1,12 @@
 name: Bug report
-description: Something does not work with an Elite 200 V2 or Elite 100 V2
+description: Something does not work with a supported or experimental model
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
         This is an unofficial project. BLUETTI cannot help with it.
-        For a station of another model, use the form "New model".
+        For a station of a model that is not in the list below, and for test results with an experimental model, use the form "New model".
   - type: input
     id: version
     attributes:
@@ -29,6 +29,10 @@ body:
       options:
         - Elite 200 V2
         - Elite 100 V2
+        - Elite 30 V2 (experimental)
+        - Premium 30 V2 (experimental)
+        - Premium 100 V2 (experimental)
+        - Premium 200 V2 (experimental)
         - No device appears
     validations:
       required: true
@@ -58,8 +62,10 @@ body:
         In Home Assistant: **Settings** > **Devices & services** > **Bluetti LAN** > three-dot menu of the entry **Bluetti LAN** in the list (not the one at the top right) > **Download diagnostics**. Drag the file into this field.
 
         The integration leaves out the serial numbers, passwords, addresses and the Wi-Fi name of the stations; they are numbered 1, 2, 3.
+        For an experimental model we expect the same, but nobody has checked it.
         The file does hold the measured values, energy counters, settings and firmware versions of the stations and the public address of the BLUETTI cloud.
         Of registers whose meaning is not known it holds no values, only where a block begins and how long it is.
+        If a station of an unknown model is connected too, the file has its values of the same registers. There a number may mean something else, perhaps something private.
         Home Assistant itself adds facts about your system, among them the time zone and the list of your custom integrations.
         Please look through the file before you publish it.
     validations:

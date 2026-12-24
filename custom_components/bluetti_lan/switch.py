@@ -10,7 +10,7 @@ PARALLEL_UPDATES = 0  # AC and DC may be switched together; one command per regi
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     """Add the switches of all stations."""
     add_entities(entry, async_add_entities,
-                 lambda station: [BluettiSwitch(station, row) for row in controls_of("switch")])
+                 lambda station: [BluettiSwitch(station, row) for row in controls_of(station, "switch")])
 
 
 class BluettiSwitch(ControlEntity, SwitchEntity):

@@ -28,12 +28,30 @@ Copyright (c) 2025 Bluetti
 Copyright (c) 2026 citroale90 and contributors
 Taken from it: the exchange that a station starts after a cold start, before and
 beside MQTT: the form of its two frames and the answers to them, with the clock
-that runs eight hours behind UTC (custom_components/bluetti_lan/protocol.py).
+that runs eight hours behind UTC (custom_components/bluetti_lan/protocol.py);
+and that the Elite 30 V2 and, by its pull request 3, the Premium 30 V2 use the
+same link, with the main readings and settings in the same registers.
+
+Tscherno/bluetti-ups-emulator
+https://github.com/Tscherno/bluetti-ups-emulator
+Copyright (c) 2026 Tscherno
+Taken from it: what an Elite 30 V2 sends over this link, among it the events and
+the grid voltage in a power cut; an event of an Elite 100 V2 without the grid;
+and the note about devices that ask 114.114.114.114 directly.
 
 Patrick762/bluetti-bt-lib
 https://github.com/Patrick762/bluetti-bt-lib
 Copyright (c) 2025 Patrick762
-Taken from it: meanings of registers, among them the settings from 2011 to 2067.
+Taken from it: meanings of registers, among them the settings from 2011 to 2067;
+and from a comment on its pull request 87 the model texts and registers of the
+Premium 30 V2 and Premium 100 V2.
+
+nlimper/bluetti-bt-lib
+https://github.com/nlimper/bluetti-bt-lib
+Copyright (c) 2025 Patrick762
+A fork of Patrick762/bluetti-bt-lib.
+Taken from it: the model text of the Premium 200 V2, and that its registers are
+those of the Elite 200 V2 (pull request 1).
 
 bluetti-community/bluetti-registers
 https://github.com/bluetti-community/bluetti-registers

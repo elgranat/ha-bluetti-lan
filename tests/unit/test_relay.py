@@ -817,6 +817,67 @@ class DiscoveryTest(RelayCase):
         await self.handled(writer)
         self.assertEqual(len(self.updates), 3)
 
+    async def test_an_experimental_station_takes_no_command(self):
+        reader, writer = await self.connect()
+        writer.write(main_report("EL30V2") + report(2000, [0] * 93))
+        await until(lambda: self.relay.stations)
+        self.station = self.relay.stations[SERIAL]
+        self.assertEqual((self.station.model, self.station.label), ("Elite 30 V2", "Elite 30 V2 0123"))
+        await self.handled(writer)
+        await expect(reader, PONG)
+        self.assertTrue(self.station.online and self.station.session.can_command)
+        for reg, values in p.WRITABLE.items():
+            await self.fails("refused", self.station.command(reg, max(values)))
+        self.assertEqual((self.station.waiting, self.station.tasks), ({}, set()))
+        await self.handled(writer)
+        await expect(reader, PONG)  # nothing came before it
+
+    async def test_an_experimental_station_stored_under_a_tested_name(self):
+        """For example by a copy of 0.1.0 that was changed by hand. What the station reports counts."""
+        told = []
+        self.relay.on_update = lambda station: told.append(station.model)
+        self.station = self.relay.add(SERIAL, "Elite 100 V2", 16)
+        reader, writer = await self.connect()  # the topic names a tested model
+        writer.write(report(1100, [7] * 67) + main_report("EL30V2"))
+        await until(lambda: self.station.experimental)
+        await self.handled(writer)
+        await expect(reader, PONG)
+        self.assertEqual((self.station.model, self.station.label), ("Elite 30 V2", "Elite 30 V2 0123"))
+        self.assertEqual(told, ["Elite 100 V2", "Elite 30 V2"])  # the firmware was known before the model
+        for reg, values in p.WRITABLE.items():
+            await self.fails("refused", self.station.command(reg, max(values)))
+        await self.handled(writer)
+        await expect(reader, PONG)  # nothing came before it
+
+    async def test_the_topic_corrects_a_stored_tested_name(self):
+        """There is no command in the time before the main report either."""
+        self.station = self.relay.add(SERIAL, "Elite 100 V2", 16)
+        reader, writer = await self.connect(CONNECT + subscribe(topic(model="EL30V2")))
+        writer.write(report(2011, [1, 1], model="EL30V2"))
+        await until(lambda: self.station.online)
+        await self.handled(writer)
+        await expect(reader, PONG)
+        self.assertEqual(self.station.label, "Elite 30 V2 0123")
+        await self.fails("refused", self.station.command(2011, 0))
+        await self.handled(writer)
+        await expect(reader, PONG)
+
+    async def test_a_command_that_waits_is_refused_when_the_model_turns_out_to_be_experimental(self):
+        _, writer = await self.connect()
+        writer.write(main_report() + report(2000, [0] * 22 + [10, 90] + [0] * 69))
+        await until(lambda: self.relay.stations)
+        self.station = self.relay.stations[SERIAL]
+        await self.handled(writer)
+        first = asyncio.create_task(self.station.command(2022, 20))
+        await until(lambda: self.station.waiting)
+        second = asyncio.create_task(self.station.command(2023, 80))
+        await asyncio.sleep(0)
+        self.station.correct("Elite 30 V2")
+        writer.write(echo(2022, 20))
+        await first
+        await self.fails("refused", second)
+        self.assertNotIn(2023, self.station.waiting)
+
     async def test_two_stations_from_one_address(self):
         _, first = await self.connect()
         _, second = await self.connect(CONNECT + subscribe(topic(serial=SERIAL_100, model="Elite 100 V2")))

@@ -17,7 +17,8 @@ from homeassistant.config_entries import ConfigEntryState  # noqa: E402
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP  # noqa: E402
 from homeassistant.data_entry_flow import FlowResultType  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
-from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir  # noqa: E402
+from homeassistant.helpers import (  # noqa: E402
+    area_registry as ar, device_registry as dr, entity_registry as er, issue_registry as ir)
 from homeassistant.helpers.entity import Entity  # noqa: E402
 from homeassistant.setup import async_setup_component  # noqa: E402
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events  # noqa: E402
@@ -29,6 +30,20 @@ BIG, SMALL = "Elite 200 V2", "Elite 100 V2"
 SECOND = "9876500001111"  # another Elite 200 V2
 HOST = "iotde.bluettipower.com"
 STORED = {"stations": {SERIAL: {"model": BIG, "cells": 12}}, "addresses": {}}
+# An experimental station: invented, from the values of an Elite 100 V2, so it even reports 16 cells. Its block 2000 is
+# shorter, as in a public capture, and leaves out the register of `screen_timeout`.
+SERIAL_30 = "1122334455667"
+ELITE_30 = {**GOLDEN[SMALL], "serial": SERIAL_30, "text": "EL30V2",
+            "blocks": tuple((start, 67 if start == 2000 else size) for start, size in GOLDEN[SMALL]["blocks"])}
+STORED_30 = {"stations": {SERIAL_30: {"model": "Elite 30 V2", "cells": 16}}, "addresses": {}}
+SETTINGS_30 = {
+    ("binary_sensor", "ac_output"), ("binary_sensor", "dc_output"), ("binary_sensor", "eco_dc"), ("binary_sensor", "eco_ac"),
+    ("binary_sensor", "power_lifting"), ("sensor", "charging_mode"), ("sensor", "eco_dc_hours"), ("sensor", "eco_dc_power"),
+    ("sensor", "eco_ac_hours"), ("sensor", "eco_ac_power"), ("sensor", "screen_timeout")}
+SHOWN_30 = SETTINGS_30 | {("binary_sensor", key) for key in ("grid", "cloud", "connection")} | {("sensor", key) for key in (
+    "battery_level", "ac_output_power", "dc_output_power", "pv_power", "grid_power", "charging_state", "time_remaining",
+    "time_to_full", "grid_voltage", "grid_current", "grid_frequency", "output_voltage", "output_current", "output_frequency",
+    "pv_voltage", "pv_current", "wifi_signal", "firmware_arm", "firmware_dsp", "firmware_bms", "firmware_iot", "last_report")}
 pytestmark = pytest.mark.usefixtures("socket_enabled")
 
 
@@ -87,7 +102,7 @@ async def connect(port):
     writers = []
 
     async def open_station(model=BIG, frames=None, serial=None):
-        golden = {**GOLDEN[model], **({"serial": serial} if serial else {})}
+        golden = {**(ELITE_30 if model == "EL30V2" else GOLDEN[model]), **({"serial": serial} if serial else {})}
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         writers.append(writer)
         writer.write(login(topic(serial=golden["serial"], model=model), model))
@@ -272,6 +287,141 @@ async def test_two_stations_of_one_model(hass, entry, connect, caplog):
     with pytest.raises(TimeoutError):
         await asyncio.wait_for(reader.read(1), 0.1)
     assert [r.getMessage()[:17] for r in caplog.records if "was not confirmed" in r.getMessage()] == ["Elite 200 V2 1111"]
+
+
+def entities_of(hass, entry, serial):
+    """Return {(platform, key): registry entry} of one station."""
+    return {(e.domain, e.unique_id.split("_", 1)[1]): e for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+            if e.unique_id.startswith(serial)}
+
+
+async def test_an_experimental_station_is_only_read(hass, entry, connect, hass_storage, hass_client, caplog):
+    await connect("EL30V2")
+    await shows(hass, "sensor", "wifi_signal", "-66", SERIAL_30)
+    await until(lambda: 13727 in entry.runtime_data.relay.stations[SERIAL_30].blocks)  # the last one
+    await hass.async_block_till_done()
+    found = entities_of(hass, entry, SERIAL_30)
+    assert found.keys() == SHOWN_30 and len(found) == 36
+    assert {key for key, known in found.items() if known.disabled_by} == {("sensor", "last_report")}
+    assert all(found[key].entity_category == "diagnostic" for key in SETTINGS_30)
+    for (platform, key), value in {
+            ("sensor", "battery_level"): "100", ("sensor", "ac_output_power"): "123", ("sensor", "grid_voltage"): "231.0",
+            ("binary_sensor", "grid"): "on", ("binary_sensor", "connection"): "on", ("binary_sensor", "ac_output"): "on",
+            ("binary_sensor", "eco_ac"): "off", ("sensor", "charging_mode"): "standard", ("sensor", "eco_dc_hours"): "4",
+            ("sensor", "eco_ac_power"): "10", ("sensor", "screen_timeout"): "unavailable"}.items():
+        assert state(hass, platform, key, SERIAL_30) == value, key
+    # Only the device page says that the model is experimental.
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, SERIAL_30), entry.entry_id)
+    assert (device.name, device.model) == ("Elite 30 V2 5667", "Elite 30 V2 (experimental)")
+    assert hass_storage[STORE]["data"] == STORED_30
+    data = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert [(s["model"], s["cells"]) for s in data["stations"]] == [("Elite 30 V2", 16)]
+    assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")], caplog.text
+
+
+async def test_an_experimental_station_is_restored(hass, cloud, port, connect, hass_storage):
+    hass_storage[STORE] = stored(STORED_30)
+    entry = new_entry(hass, port)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entities_of(hass, entry, SERIAL_30).keys() == SHOWN_30
+    assert state(hass, "sensor", "battery_level", SERIAL_30) == "unavailable"
+    await connect("EL30V2")
+    await shows(hass, "sensor", "battery_level", "100", SERIAL_30)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize("in_store", [True, False])
+async def test_the_forms_of_a_control_are_decided_for_each_station(hass, cloud, port, connect, hass_storage, in_store):
+    """Without the store the entries of a station stay as they are until it reports."""
+    if in_store:
+        hass_storage[STORE] = stored({"stations": {**STORED["stations"], **STORED_30["stations"]}, "addresses": {}})
+    entry = new_entry(hass, port)
+    registry = er.async_get(hass)
+    area = ar.async_get(hass).async_create("Cellar")
+
+    def add(platform, key, serial):
+        return registry.async_get_or_create(platform, DOMAIN, f"{serial}_{key}", config_entry=entry).entity_id
+    settings = {add(platform, key, SERIAL_30) for platform, key in SETTINGS_30}
+    for entity_id in settings:
+        registry.async_update_entity(entity_id, name=f"My {entity_id}", area_id=area.id)
+    disabled = entity(hass, "sensor", "eco_ac_power", SERIAL_30)
+    registry.async_update_entity(disabled, disabled_by=er.RegistryEntryDisabler.USER)
+    others = [add("switch", "ac_output", SERIAL_30), add("number", "soc_low", SERIAL_30),   # writable, experimental
+              add("binary_sensor", "ac_output", SERIAL), add("sensor", "soc_low", SERIAL)]  # read-only, tested
+
+    def check():
+        for entity_id in settings:
+            known = registry.async_get(entity_id)
+            assert (known.name, known.area_id) == (f"My {entity_id}", area.id)
+            assert known.disabled_by == (er.RegistryEntryDisabler.USER if entity_id == disabled else None)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    check()
+    assert [bool(registry.async_get(entity_id)) for entity_id in others] == [not in_store] * 4
+    await connect("EL30V2")
+    await shows(hass, "sensor", "battery_level", "100", SERIAL_30)
+    assert [bool(registry.async_get(entity_id)) for entity_id in others] == [False, False, not in_store, not in_store]
+    await connect()
+    await shows(hass, "switch", "ac_output", "on")
+    assert not any(registry.async_get(entity_id) for entity_id in others)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    check()
+    assert entities_of(hass, entry, SERIAL_30).keys() == SHOWN_30
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_station_stored_under_a_tested_name_loses_its_controls(hass, cloud, port, connect, hass_storage):
+    hass_storage[STORE] = stored({"stations": {SERIAL_30: {"model": SMALL, "cells": 16}}, "addresses": {}})
+    entry = new_entry(hass, port)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ("switch", "ac_output") in entities_of(hass, entry, SERIAL_30)
+    await connect("EL30V2")
+    await shows(hass, "binary_sensor", "ac_output", "on", SERIAL_30)
+    await hass.async_block_till_done()
+    found = entities_of(hass, entry, SERIAL_30)
+    # The other readings of the tested model stay until the owner deletes the device.
+    assert SHOWN_30 <= found.keys() and not {key for key in found if key[0] in ("switch", "select", "number")}
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, SERIAL_30), entry.entry_id)
+    assert (device.name, device.model) == ("Elite 30 V2 5667", "Elite 30 V2 (experimental)")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass_storage[STORE]["data"]["stations"][SERIAL_30]["model"] == "Elite 30 V2"
+
+
+async def test_a_model_that_is_no_longer_experimental_gets_its_controls(hass, entry, connect):
+    await connect("EL30V2")
+    await shows(hass, "binary_sensor", "ac_output", "on", SERIAL_30)
+    await until(lambda: entry.runtime_data.relay.stations[SERIAL_30].cells)
+    await hass.async_block_till_done()
+    with patch(f"custom_components.{DOMAIN}.station.EXPERIMENTAL", frozenset()):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        found = entities_of(hass, entry, SERIAL_30).keys()
+        assert not found & SETTINGS_30 and {(c.platform, c.key) for c in registers.CONTROLS} <= found
+        await connect("EL30V2")
+        await shows(hass, "switch", "ac_output", "on", SERIAL_30)
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_an_experimental_station_beside_a_tested_one(hass, entry, connect):
+    await connect("EL30V2")
+    await shows(hass, "sensor", "battery_level", "100", SERIAL_30)
+    reader, writer = await connect()
+    await shows(hass, "sensor", "cell_voltage_min", "3328")
+    await hass.async_block_till_done()
+    assert entities_of(hass, entry, SERIAL_30).keys() == SHOWN_30
+    found = entities_of(hass, entry, SERIAL)
+    assert len(found) == len(registers.READINGS) + len(registers.cell_readings(12)) + len(registers.CONTROLS)
+    controls = {key for key in found if key[0] in ("switch", "select", "number")}
+    assert controls == {(c.platform, c.key) for c in registers.CONTROLS} and len(controls) == 14
+    call = hass.async_create_task(switch(hass, "turn_on"))
+    await expect(reader, p.write_command(topic(), 2012, 1))
+    writer.write(switched(2012, 1))
+    await call
+    assert state(hass, "switch", "dc_output") == "on"
 
 
 async def test_every_control_works_once_it_is_verified(hass, cloud, port, connect, hass_storage, caplog):
@@ -670,7 +820,9 @@ async def test_diagnostics_without_identifiers(hass, entry, cloud, connect, hass
     assert (data["connections"], data["sessions"]) == (3, 3)
     assert data["cloud"] == {"host": HOST, "address": "47.0.0.1", "source": "lookup", "lookup_age": 62, "retry_after": 7}
     assert data["raw_connections"] == 0 and "masked_registers" not in data
-    assert data["rejected"] == [{"reason": "unknown_model", "model": "AC300", "count": 1, "blocks": {"100": 78}}]
+    assert data["rejected"] == [{
+        "reason": "unknown_model", "model": "AC300", "count": 1, "blocks": {"100": 78},
+        "registers": {str(reg): 50 if reg == 102 else 0 for reg in range(100, 178) if reg in registers.PUBLISHED}}]
     assert [(s["number"], s["model"], s["online"], s["raw"]) for s in data["stations"]] == [
         (1, BIG, True, False), (2, SMALL, True, False)]
     assert data["stations"][0]["registers"]["2005"] == 4

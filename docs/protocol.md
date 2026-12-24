@@ -1,7 +1,8 @@
 # Protocol
 
-What this integration knows about the Wi-Fi protocol of the Elite 200 V2 and Elite 100 V2, and how it behaves. For the curious and for people who
-want to add a model. The code is the last word: `protocol.py` (frames), `registers.py` (meaning of the registers), `station.py` and `relay.py` (behaviour).
+What this integration knows about the Wi-Fi protocol of the Elite 200 V2 and Elite 100 V2, and how it behaves. What is different for the
+experimental models is in [a section of its own](#experimental-models). For the curious and for people who want to add a model.
+The code is the last word: `protocol.py` (frames), `registers.py` (meaning of the registers), `station.py` and `relay.py` (behaviour).
 
 [Back to the README](../README.md)
 
@@ -32,10 +33,10 @@ The payload of an MQTT message:
 | Function | Meaning |
 |---|---|
 | `10` | Report of a block of registers: first register, count, number of bytes, values. Sent without being asked, about every 30 s |
-| `03` | Answer to a read request; the first register is only in the header |
+| `03` | Answer to a read request; the first register is only in the header. Used only if it comes from an Elite 200 V2 or Elite 100 V2: other models may leave the first register out there, and a private block would pass for another one |
 | `06` | Write of one register; the station repeats it as confirmation |
 | `49` | Event, a text |
-| `86` | A write is refused. Known from other models, not yet seen on these two |
+| `86` | A write is refused. Known from other models, not yet seen on an Elite 200 V2 or Elite 100 V2 |
 
 Registers are 16 bits wide, high byte first. A 32-bit value takes two registers, **low word first**. 404 in a setting, and in the unused energy
 registers 162, 164 and 165, means "not supported"; so does a group of alarm registers (126-129 or 133-138) that is 404 throughout. In the energy counters
@@ -60,7 +61,8 @@ The station sends an event at once when something changes, always with all value
 `ac_sw` and `dc_sw` are the outputs, `pv_sw` the solar input, `grid_sw` the grid, `soc` the charge level. A report that was built before the event may
 arrive after it. So reports of these values are ignored for 5 s after an event.
 
-We have not seen an event with `grid_sw=0` on a real station yet, nor register 124 without the grid on an Elite 200 V2.
+We have not seen an event with `grid_sw=0` on our own stations yet; others have, on an Elite 100 V2 and an Elite 30 V2. Nor have we seen register 124 without the grid on
+an Elite 200 V2.
 
 ## Registers used
 
@@ -68,7 +70,7 @@ We have not seen an event with `grid_sw=0` on a real station yet, nor register 1
 
 | Register | Content |
 |---|---|
-| 110-115 | Model as text, two characters per register, low byte first: `Elite 200 V2` or `EL200V2`, `Elite 100 V2` or `EL100V2` |
+| 110-115 | Model as text, two characters per register, low byte first: `Elite 200 V2` or `EL200V2`, `Elite 100 V2` or `EL100V2`; experimental: `EL30V2`, `PR30V2`, `PR100V2`, `PR200V2` |
 | 116-119 | Serial number, a 64-bit number, low word first |
 
 A device is created only if the model is known and this serial number equals the one in the topic.
@@ -82,7 +84,7 @@ A device is created only if the model is known and this serial number equals the
 | 104 | Time remaining or Time to full; 103 says which | min, unknown for 0 and from 5994 up |
 | 100, 101 | Battery power (product of both) | 0.01 V, 0.1 A |
 | 106 | Battery maintenance | low 4 bits |
-| 124 | Status bits: bit 4 Grid, bit 5 Solar input | |
+| 124 | Status bits: bit 4 Grid (on the [experimental models](#experimental-models) together with 1314), bit 5 Solar input | |
 | 126-129, 133-138 | Station fault, attribute with the codes (E1-E96 and E113-E176) | one bit each |
 | 140, 142, 144, 146 | DC output power, AC output power, Solar power, Grid power | 32 bit, W |
 | 148 | Inverter power | 32 bit with sign, W |
@@ -101,7 +103,7 @@ A device is created only if the model is known and this serial number equals the
 | 6114 | Battery health | % |
 | 6115, 6120, 6121 | Battery temperature, lowest, highest | value - 40 °C, **not finally proven** |
 | 6131 | Battery capacity | mAh |
-| 6300 | Number of cells: 12 or 16 are accepted | |
+| 6300 | Number of cells: 12 or 16 are accepted. An Elite 30 V2 has 5; experimental models get no cell entities | |
 | 6301 | Number of temperature sensors | |
 | from 6302 | Cell voltages; the upper two bits are not a part of the voltage | mV |
 | after the cells | Temperature sensors, one byte each, high byte first | value - 40 °C, **not finally proven** |
@@ -137,7 +139,7 @@ These are the only registers that the integration can write, and only with these
 | 169, 170 | Rated voltage and frequency |
 | 1202, 1303, 1402, 1422 | Energies, the same as 154, 156, 150, 152. 1303 and 1422 stay 0 on the Elite 100 V2 |
 | 1212, 1301, 1313, 1400, 1420, 1430 | Powers, the same as 144, 146, 146, 140, 142, 142 |
-| 1511 | Output voltage, the same as 1431 |
+| 1511 | A voltage: output or grid, unclear. On an Elite 100 V2 of another project it followed the grid |
 | 6003-6007 | Battery, the same as 6111-6115 |
 | 6113 | Charge level of the battery |
 | 6116, 6117 | Lowest and highest cell |
@@ -149,7 +151,38 @@ These are the only registers that the integration can write, and only with these
 addresses and the Wi-Fi name. Never publish a raw capture.
 
 The diagnostics work the other way round, with an allow list (`PUBLISHED` in `registers.py`): they show the values only of the registers in the tables above,
-and never those of a private one. Of every block that a station sends they show the first register and the length, so an unknown block can be seen, but not read.
+and never those of a private one. Of every block that a station sends under the address `01` they show the first register and the length, so an unknown block can be seen, but not read.
+
+Of a station that gets no device they show:
+
+| Key | Content | When |
+|---|---|---|
+| `reason`, `model`, `count` | Why the station cannot be used, its model text (six or more digits in a row replaced by dots, at most 24 characters), number of connections | Always |
+| `blocks` | First register and length of each block | Always |
+| `registers` | The last values of the registers on the allow list, taken from the reports only, not from answers to read requests | The model is unknown, and the serial number in 116-119 equals the one in the topic |
+| `other_addresses` | By Modbus address: first register and length of reports that are not used because their address is not `01`. No values | The model is unknown, or the station cannot be identified |
+
+The equal serial number proves the place of 110-119 and nothing else. On an unknown model any other number may mean something else, in the worst case something private.
+
+## Experimental models
+
+Elite 30 V2, Premium 30 V2, Premium 100 V2 and Premium 200 V2 are read with the same tables. Their differences here:
+
+- Only the entities [in this list](entities.md#experimental-models) exist (`EXPERIMENTAL_KEYS` in `registers.py`). Settings are read-only, and every command is refused before anything is sent.
+- The main registers of the Elite 30 V2 and Premium 30 V2 have been compared over this kind of link by others, those of the Premium 100 V2 and Premium 200 V2 only over Bluetooth.
+- **Grid** is not decided by bit 4 of register 124 alone. Nobody has seen this bit go out on an Elite 30 V2 or Premium 30 V2, but on an Elite 30 V2 1314 was 0 after a power cut.
+
+| Situation | Grid |
+|---|---|
+| Report with 124, bit 4 clear | Off |
+| Report with 124, bit 4 set | No change; the next report with 1314 decides |
+| Report with 1314, bit 4 set before: 50 V or more / less | On / Off; 404 or more than 300 V decides nothing |
+| The last 124 is from before an event or from the 5 s after it, or older than 90 s | 1314 decides nothing |
+| Event | `grid_sw` decides at once, as on the other models |
+| Nothing has decided for 90 s | Unavailable |
+
+If the station leaves a grid that still has 50 V or more, and the bit stays set, **Grid** goes back to On although the station runs on its battery. On the Elite 200 V2 and Elite 100 V2
+the bit alone decides, because of just this case. Bit 4 has been seen set on the mains on the Elite 30 V2; for the other three that is a guess.
 
 ## Commands
 
@@ -182,8 +215,8 @@ Without the cloud Home Assistant answers the station itself: login, subscription
 goes on with its reports and accepts commands.
 
 It does not matter whether the connection is old or new. A station can also connect for the first time during an internet outage: it is served then, and gets a
-device after its first complete report if its model is known. Both have been checked on real stations of both
-models.
+device after its first complete report if its model is known. Both have been checked on a real Elite 200 V2 and
+a real Elite 100 V2.
 
 The numbers are those that comments in the code refer to; 6 and 10 are not used.
 
@@ -202,5 +235,5 @@ The numbers are those that comments in the code refer to; 6 and 10 are not used.
 | 13 | The stream is not MQTT any more | Passed on without looking at it, no commands, one warning. After 5 min the connection is reset, at most once an hour. Without the cloud: closed |
 | 14 | Phone app or unknown client | Passed on, its content is never logged. Without the cloud: closed |
 | 15 | A report was built before an event or a write | Ignored for 5 s for the values concerned |
-| 16 | Unknown model, the serial number does not match the topic or cannot be used, or the station sends data for 60 s without saying which one it is | Passed on, no device, no commands, a repair issue. It goes away when the station turns out to be all right, or after a week without a connection |
+| 16 | Unknown model, the serial number does not match the topic or cannot be used, or the station sends data for 60 s without saying which one it is | Passed on, no device, no commands, a repair issue, a record in the [diagnostics](#private-registers). The issue goes away when the station turns out to be all right, or after a week without a connection |
 | 17 | A port redirect sends the connections of Home Assistant back to it | At most 32 connections; a loop is recognised by many connections to the cloud within 10 s or by a station that connects twice within a second, then 60 s without the cloud and one warning |

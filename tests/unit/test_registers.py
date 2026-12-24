@@ -416,7 +416,185 @@ class ValueTest(unittest.TestCase):
             keys = {r.key for platform in ("sensor", "binary_sensor") for r in registers.readings_of(station, platform)}
             for control in controls:
                 self.assertEqual(control.key in keys, not control.verified)
-                self.assertEqual(control in registers.controls_of(control.platform), control.verified)
+                self.assertEqual(control in registers.controls_of(station, control.platform), control.verified)
+
+
+CODES = {"EL30V2": "Elite 30 V2", "PR30V2": "Premium 30 V2", "PR100V2": "Premium 100 V2", "PR200V2": "Premium 200 V2"}
+# What an experimental station shows. Written out on purpose.
+SHOWN = {
+    "sensor": {
+        "battery_level", "ac_output_power", "dc_output_power", "pv_power", "grid_power", "charging_state", "time_remaining",
+        "time_to_full", "grid_voltage", "grid_current", "grid_frequency", "output_voltage", "output_current", "output_frequency",
+        "pv_voltage", "pv_current", "wifi_signal", "firmware_arm", "firmware_dsp", "firmware_bms", "firmware_iot", "last_report",
+        "charging_mode", "eco_dc_hours", "eco_dc_power", "eco_ac_hours", "eco_ac_power", "screen_timeout"},
+    "binary_sensor": {"grid", "cloud", "connection", "ac_output", "dc_output", "eco_dc", "eco_ac", "power_lifting"},
+}
+
+
+class ExperimentalTest(unittest.TestCase):
+    def test_the_models(self):
+        self.assertEqual(registers.EXPERIMENTAL, set(CODES.values()))
+        self.assertEqual({text: name for text, name in registers.MODELS.items() if name in registers.EXPERIMENTAL}, CODES)
+        self.assertEqual(set(registers.MODELS.values()) - registers.EXPERIMENTAL, {BIG, SMALL})
+
+    def test_the_shown_keys(self):
+        self.assertEqual(registers.EXPERIMENTAL_KEYS, SHOWN["sensor"] | SHOWN["binary_sensor"])
+        self.assertEqual(len(registers.EXPERIMENTAL_KEYS), 36)
+        self.assertLessEqual(registers.EXPERIMENTAL_KEYS, ROWS.keys() | CONTROLS.keys())
+
+    def test_an_experimental_station_is_only_read(self):
+        """Whatever its number of cells is, and whether a write is proven on other models or not."""
+        for verified in (True, False):
+            controls = [dataclasses.replace(control, verified=verified) for control in registers.CONTROLS]
+            with mock.patch.object(registers, "CONTROLS", controls):
+                for model in CODES.values():
+                    station = station_module.Station("1", model, Fast, cells=16)
+                    self.assertTrue(station.experimental)
+                    for platform in ("switch", "select", "number"):
+                        self.assertEqual(registers.controls_of(station, platform), [])
+                        self.assertEqual(registers.readings_of(station, platform), [])
+                    for platform, keys in SHOWN.items():
+                        found = registers.readings_of(station, platform)
+                        self.assertEqual(sorted(row.key for row in found), sorted(keys))
+                        self.assertTrue(all(row.diagnostic for row in found if row.key in CONTROLS))
+
+    def test_a_tested_station_keeps_everything(self):
+        for model in (BIG, SMALL):
+            station = station_module.Station("1", model, Fast, cells=12)
+            self.assertFalse(station.experimental)
+            controls = [c.key for platform in ("switch", "select", "number") for c in registers.controls_of(station, platform)]
+            self.assertEqual(sorted(controls), sorted(CONTROLS))
+            readings = [r.key for platform in SHOWN for r in registers.readings_of(station, platform)]
+            self.assertEqual(sorted(readings), sorted([*ROWS, *ROWS_12]))
+
+    def test_only_settings_that_are_shown_are_logged(self):
+        for model, regs in (("Elite 30 V2", {2020}), (BIG, {2005, 2020})):
+            station = station_module.Station("1", model, Fast)
+            with self.assertLogs(station_module.log, "WARNING") as logs:
+                station.feed(payload(report(2005, [9])))  # work_mode, not shown
+                station.feed(payload(report(2020, [7])))  # charging_mode
+            self.assertEqual(station.odd, regs)
+            self.assertEqual(len(logs.output), len(regs))
+
+
+class ExperimentalGridTest(unittest.TestCase):
+    """Bit 4 of 124 and the voltage in 1314 decide together. The times are the real ones, 5 and 90 s.
+
+    Rows: 1-2 the bit alone, 3-6 bit and voltage, 7-9 after an event, 10-11 one of the two is missing, 12 solar input,
+    13 no voltage, 14 brownout.
+    """
+
+    CUT, BACK = event("grid_sw=0"), event("grid_sw=1")
+    BIT, NO_BIT = main_report(r124=0x041E), main_report(r124=0x041E - 16)
+
+    def setUp(self):
+        self.now = 1000
+        clock = types.SimpleNamespace(monotonic=lambda: self.now, time=lambda: self.now)
+        patch = mock.patch.object(station_module, "time", clock)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.station = station_module.Station("1", "Elite 30 V2")
+
+    def after(self, *steps):
+        """Feed packets and let seconds pass. Returns what the entity shows, None for unavailable."""
+        for step in steps:
+            if isinstance(step, bytes):
+                self.station.feed(payload(step))
+            else:
+                self.now += step
+        return self.station.grid if self.station.available(("grid",)) else None
+
+    @staticmethod
+    def volts(value):
+        return report(1300, [500, *[0] * 13, round(value * 10)])
+
+    def test_rows_1_and_2_a_clear_bit_says_off_and_a_set_one_waits(self):
+        self.assertIsNone(self.after(self.BIT))
+        self.assertNotIn("grid", self.station.seen)
+        self.assertIs(self.after(30, self.NO_BIT), False)
+        self.assertIs(self.after(30, self.BIT), False)
+        self.assertIs(self.after(1.5, self.volts(230)), True)
+        self.assertIs(self.after(30, self.NO_BIT), False)
+
+    def test_rows_3_and_4_the_voltage_decides(self):
+        for volts, grid in ((230, True), (50, True), (49.9, False), (0, False), (300, True)):
+            self.setUp()
+            self.assertIs(self.after(self.BIT, 1.5, self.volts(volts)), grid, volts)
+
+    def test_row_5_a_voltage_makes_no_statement_with_a_clear_bit(self):
+        self.after(self.NO_BIT, 60, self.volts(230))
+        self.assertIs(self.after(29), False)
+        self.assertIsNone(self.after(1))                    # 90 s after the bit, not after the voltage
+
+    def test_row_6_a_voltage_before_any_bit(self):
+        self.assertIsNone(self.after(self.volts(230)))
+        self.assertIsNone(self.after(1, self.volts(0)))
+        self.assertNotIn("grid", self.station.seen)
+
+    def test_row_7_the_event_wins_for_5_seconds(self):
+        self.assertIs(self.after(self.BIT, 1, self.volts(230)), True)
+        self.assertIs(self.after(self.CUT), False)
+        self.assertIs(self.after(1, self.BIT, 1, self.volts(230)), False)
+        self.assertIs(self.after(30, self.BACK, 1, self.NO_BIT, 1, self.volts(0)), True)
+
+    def test_row_8_the_bit_stays_set_for_ever(self):
+        self.after(self.BIT, 1.5, self.volts(230), self.CUT)
+        for _ in range(10):
+            self.assertIs(self.after(28.5, self.BIT), False)
+            self.assertIs(self.after(1.5, self.volts(0)), False)
+
+    def test_row_9_a_bit_from_before_the_event_or_its_5_seconds_is_not_used(self):
+        self.assertIs(self.after(self.BIT, self.CUT, 10, self.volts(230)), False)
+        self.assertIs(self.after(self.CUT, 4.5, self.BIT, 1.5, self.volts(230)), False)
+        self.assertIs(self.after(30, self.BIT, 1.5, self.volts(230)), True)
+        self.assertIs(self.after(self.BACK, 10, self.volts(0)), True)
+        self.assertIs(self.after(self.BACK, 5, self.BIT, self.volts(0)), False)
+        # A clear bit from before "the grid is back".
+        self.assertIs(self.after(30, self.NO_BIT, self.BACK, 10, self.volts(230)), True)
+
+    def test_row_10_a_bit_older_than_90_seconds_is_not_used(self):
+        self.assertIs(self.after(self.BIT, 1, self.volts(230), 60, self.volts(230)), True)
+        self.assertIs(self.after(30, self.volts(230)), True)
+        self.assertIs(self.after(30, self.volts(230)), True)
+        self.assertIsNone(self.after(30, self.volts(230)))  # 90 s after the last statement
+        self.assertTrue(self.station.online)
+
+    def test_row_10_a_reconnect(self):
+        relay = relay_module.Relay()
+        for pause, grid in ((60, True), (90, None)):
+            self.setUp()
+            self.after(self.BIT)
+            session = types.SimpleNamespace(cloud_ok=None, warn_refused=lambda: None)
+            relay.bind(session, self.station)               # a new connection, on which the voltage comes first
+            self.assertIs(self.after(pause, self.volts(230)), grid)
+
+    def test_row_11_the_voltage_never_comes(self):
+        self.assertIs(self.after(self.BACK), True)
+        self.assertIs(self.after(30, self.BIT, 30, self.BIT, 29), True)
+        self.assertIsNone(self.after(1, self.BIT))
+        self.assertTrue(self.station.online)
+
+    def test_row_12_solar_input_is_the_bit_alone(self):
+        self.after(main_report(r124=32))
+        self.assertIs(self.station.pv, True)
+        self.after(main_report(r124=16))
+        self.assertIs(self.station.pv, False)
+
+    def test_row_13_no_voltage_is_no_statement(self):
+        for volts in (40.4, 300.1, 6553.5):                 # 404: not supported
+            self.assertIsNone(self.after(self.BIT, 1.5, self.volts(volts)), volts)
+        self.assertNotIn("grid", self.station.seen)
+
+    def test_row_14_brownout(self):
+        """The station runs on its battery, but the grid still has some voltage. The second case is wrong and accepted."""
+        for bit, grid in ((self.NO_BIT, False), (self.BIT, True)):
+            self.assertIs(self.after(30, self.CUT, 10, bit, 1.5, self.volts(150)), grid)
+
+    def test_a_tested_station_goes_by_the_bit_alone(self):
+        for model in (BIG, SMALL):
+            self.station = station_module.Station("1", model)
+            self.assertIs(self.after(self.BIT), True)
+            self.assertIs(self.after(1.5, self.volts(0)), True)
 
 
 class PrivacyTest(unittest.IsolatedAsyncioTestCase):

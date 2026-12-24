@@ -12,7 +12,18 @@ from . import protocol as p
 MODELS = {
     "Elite 200 V2": "Elite 200 V2", "EL200V2": "Elite 200 V2",
     "Elite 100 V2": "Elite 100 V2", "EL100V2": "Elite 100 V2",
+    "EL30V2": "Elite 30 V2", "PR30V2": "Premium 30 V2", "PR100V2": "Premium 100 V2", "PR200V2": "Premium 200 V2",
 }
+# Nobody has tried these with this integration: they can only be read, and only a part of the values is shown.
+EXPERIMENTAL = frozenset({"Elite 30 V2", "Premium 30 V2", "Premium 100 V2", "Premium 200 V2"})
+# What is shown, not what is hidden: a new entity must not appear on these models untested.
+EXPERIMENTAL_KEYS = frozenset((
+    "battery_level ac_output_power dc_output_power pv_power grid_power charging_state time_remaining time_to_full "
+    "grid_voltage grid_current grid_frequency output_voltage output_current output_frequency pv_voltage pv_current "
+    "wifi_signal firmware_arm firmware_dsp firmware_bms firmware_iot last_report grid cloud connection "
+    # Settings, read-only here.
+    "ac_output dc_output charging_mode eco_dc eco_dc_hours eco_dc_power eco_ac eco_ac_hours eco_ac_power power_lifting "
+    "screen_timeout").split())
 CELL_COUNTS = (12, 16)
 SENSOR_COUNT = 6301  # temperature sensors of the battery, 4 on both models
 FIRST_CELL = 6302
@@ -387,7 +398,7 @@ KNOWN = (
     169, 170,                               # rated voltage and frequency
     1202, 1303, 1402, 1422,                 # energies, = 154, 156, 150, 152
     1212, 1301, 1313, 1400, 1420, 1430,     # powers, = 144, 146, 146, 140, 142, 142
-    1511,                                   # output voltage, = 1431
+    1511,                                   # a voltage: output or grid, unclear
     *range(6003, 6008),                     # battery, = 6111-6115
     6113,                                   # charge level of the battery
     6116, 6117,                             # lowest and highest cell
@@ -402,12 +413,17 @@ PUBLISHED = publishable({
 
 
 def readings_of(station, platform):
-    """All read-only values of a station for one platform, unverified controls included."""
+    """All read-only values of a station for one platform, the controls that cannot be written included."""
     rows = [*READINGS, *(cell_readings(station.cells) if station.cells else ())]
-    rows += [control.as_reading() for control in CONTROLS if not control.verified]
-    return [row for row in rows if row.platform == platform]
+    rows += [control.as_reading() for control in CONTROLS if not is_writable(station, control)]
+    return [row for row in rows if row.platform == platform and (not station.experimental or row.key in EXPERIMENTAL_KEYS)]
 
 
-def controls_of(platform):
-    """Controls with a proven write for one platform."""
-    return [control for control in CONTROLS if control.verified and control.platform == platform]
+def controls_of(station, platform):
+    """Controls of a station for one platform."""
+    return [control for control in CONTROLS if is_writable(station, control) and control.platform == platform]
+
+
+def is_writable(station, control):
+    """True for a proven write on a tested model."""
+    return control.verified and not station.experimental

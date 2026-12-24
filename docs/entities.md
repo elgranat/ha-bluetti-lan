@@ -12,6 +12,7 @@ of the device first.
   what is normal beyond that.
 - The entities of the single cells and the temperature sensors are created when the station has reported how many cells it has: 12 on the Elite 200 V2,
   16 on the Elite 100 V2.
+- Elite 30 V2, Premium 30 V2, Premium 100 V2 and Premium 200 V2 have only the entities listed under [Experimental models](#experimental-models).
 - Values are updated about every 30 seconds; the outputs, **Grid**, **Solar input** and **Battery level** also at once when the station reports a change.
 
 ## Controls
@@ -126,5 +127,27 @@ The energy counters belong to the station, so they do not start at 0. They can b
 | DSP firmware | Version | Enabled | Version of the DSP | The station does not report it |
 | BMS firmware | Version | Enabled | Version of the battery management | The station does not report it |
 | IoT firmware | Version | Enabled | Version of the Wi-Fi module |  |
+
+## Experimental models
+
+Elite 30 V2, Premium 30 V2, Premium 100 V2 and Premium 200 V2 have 36 entities, all of them read-only. The names and meanings are those of the tables above.
+
+| Group | Entities |
+|---|---|
+| Battery | Battery level, Charging state, Time remaining, Time to full |
+| Outputs | AC output power, DC output power, Output voltage, Output current, Output frequency |
+| Grid | Grid, Grid power, Grid voltage, Grid current, Grid frequency |
+| Solar | Solar power |
+| Settings, only shown, under Diagnostics | AC output, DC output, Charging mode, DC eco mode, DC eco delay, DC eco threshold, AC eco mode, AC eco delay, AC eco threshold, Power lifting, Screen timeout |
+| Diagnostics | Solar voltage, Solar current, Connection, Cloud connection, Wi-Fi signal, Last report (disabled at first), ARM firmware, DSP firmware, BMS firmware, IoT firmware |
+
+- Not every value shown has been compared by an owner: grid frequency, output voltage, current and frequency, solar voltage and current, Wi-Fi signal and the firmware versions
+  are taken over from the Elite 200 V2 and Elite 100 V2.
+- The other entities are left out until an owner has compared their values. An energy counter, for example, would spoil the long-term statistics if it were wrong.
+- An entity stays unavailable if the station does not send its register. This can happen with **Screen timeout**.
+- An event of the station switches **Grid** at once, *On* or *Off*. A regular report needs two things to show *On*: the station reports the grid, and the grid voltage that it measures after that is at least 50 V. Below 50 V, or as soon as the
+  station reports that the grid is gone, it is *Off*. If one of the two is no longer reported, it becomes unavailable, after three minutes at the latest.
+- **Not certain:** if the mains voltage only sags and the station changes to its battery while 50 V or more are left, **Grid** can go back to *On*. Nobody has seen yet what these
+  models report then.
 
 What stands behind each entity: [Protocol](protocol.md#registers-used).

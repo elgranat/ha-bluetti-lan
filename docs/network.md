@@ -240,6 +240,8 @@ On Windows, `ipconfig /flushdns` clears old answers. A phone with **Private DNS*
 - **Old answers**: BLUETTI's own DNS answer is valid for 5 minutes. A station that connects again before that goes back to the BLUETTI cloud with the old address
   and stays there; waiting does not help. Wait about 10 minutes after saving the records, then restart the router or access point, once more if necessary. Do
   not power-cycle the station.
+- **A station that bypasses your DNS server**: another project reports that some BLUETTI devices now and then ask the public server 114.114.114.114 directly. We have not
+  checked it. A DNS record does not help then; the router needs a rule that redirects the queries to 114.114.114.114 to your own DNS server.
 - **Guest network**: devices there often cannot reach Home Assistant at all.
 
 Everything is right and still no station? [Troubleshooting](troubleshooting.md)

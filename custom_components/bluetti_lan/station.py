@@ -4,7 +4,7 @@ import logging
 import time
 
 from . import protocol as p
-from .registers import ARM, CELL_COUNTS, CONTROLS, firmware
+from .registers import ARM, CELL_COUNTS, CONTROLS, EXPERIMENTAL, EXPERIMENTAL_KEYS, firmware, number
 
 log = logging.getLogger(__name__)
 
@@ -14,6 +14,7 @@ SETTINGS = frozenset(p.WRITABLE) - {*OUTPUTS}     # confirmed by the echo of the
 SOC_PAIR = {p.SOC_LOW: p.SOC_HIGH, p.SOC_HIGH: p.SOC_LOW}
 SOC_GAP = 5                                       # least distance of the two charge limits, percent
 MAX_BLOCKS = 100                                  # remembered for the diagnostics; a real station has about 20
+LEAST_GRID_VOLTS = 50                             # an experimental station with less than that has no grid
 
 
 class Settings:
@@ -76,6 +77,16 @@ class Station:
         self.echoed = {}                          # register -> value echoed since the last command about it
         self.tasks = set()
         self.listeners = []
+
+    def correct(self, name):
+        """The store has an experimental station under a tested name, for example from a copy changed by hand: no controls."""
+        if name in EXPERIMENTAL and self.model != name:
+            self.model, self.label = name, f"{name} {self.serial[-4:]}"
+
+    @property
+    def experimental(self):
+        """True for a model that nobody has tested here: it is only read."""
+        return self.model in EXPERIMENTAL
 
     @property
     def online(self):
@@ -144,17 +155,33 @@ class Station:
         self.regs.update(values)
         self.fresh.update(values)
         if p.STATUS_BITS in values:  # not the voltage: in a brownout the station leaves a grid that still has some
-            self._derive("grid", bool(values[p.STATUS_BITS] & p.GRID_INPUT), now)
+            on_grid = bool(values[p.STATUS_BITS] & p.GRID_INPUT)
+            if not (on_grid and self.experimental):
+                self._derive("grid", on_grid, now)
             self._derive("pv", bool(values[p.STATUS_BITS] & p.PV_INPUT), now)
+        if p.GRID_V in values and self.experimental:
+            self._grid_from_voltage(now)
         if self.cells is None and values.get(p.CELL_COUNT) in CELL_COUNTS:
             self.cells = values[p.CELL_COUNT]
         for reg in OUTPUTS:
             if reg in values:
                 self._confirm(reg, values[reg])
 
+    def _grid_from_voltage(self, now):
+        """Nobody has seen the grid bit of an experimental model go out in a power cut, so a set bit needs a voltage as well.
+
+        The voltage comes after the bit, which may be older than the last event or have stopped coming: then it says nothing.
+        """
+        bit_at, volts = self.seen.get(p.STATUS_BITS, NEVER), number(self.regs, p.GRID_V, 0, 300, scale=10)
+        if (self.regs.get(p.STATUS_BITS, 0) & p.GRID_INPUT and volts is not None and self.regs[p.GRID_V] != p.NOT_SUPPORTED
+                and bit_at >= self.hold.get("grid", NEVER) and now - bit_at < self.s.station_silence):
+            self._derive("grid", volts >= LEAST_GRID_VOLTS, now)
+
     def _log_unknown_settings(self, values):
         """Other firmware may know more values than the table. Without this nobody could tell why the entity is unknown."""
         for control in CONTROLS:
+            if self.experimental and control.key not in EXPERIMENTAL_KEYS:
+                continue
             value, known = values.get(control.reg), (*control.values, *control.readable, *control.names)
             if value not in (None, p.NOT_SUPPORTED, *known) and control.reg not in self.odd:
                 self.odd.add(control.reg)
@@ -214,6 +241,8 @@ class Station:
 
     async def command(self, reg, value):
         """Write one register and wait until the station confirms it. Raises CommandError; never queues."""
+        if self.experimental:  # it has no controls either; this must hold by itself
+            raise CommandError("refused")
         try:
             p.check_write(reg, value)
         except p.WriteRefused as e:
@@ -221,6 +250,8 @@ class Station:
             raise CommandError("refused") from e
         if SOC_PAIR.get(reg) in self.waiting:
             await asyncio.wait(self.tasks)  # a scene sets both limits at once; all checks come after this
+            if self.experimental:  # known only since then, see `correct`
+                raise CommandError("refused")
         session = self.session
         if not self.online or not session or not session.can_command:
             raise CommandError("offline")

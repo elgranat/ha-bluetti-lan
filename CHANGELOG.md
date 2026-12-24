@@ -2,6 +2,21 @@
 
 The version numbers are those of `custom_components/bluetti_lan/manifest.json` and of the releases on GitHub.
 
+## 0.2.0b1 (2026-12-25)
+
+A pre-release, to be checked by owners of the new models.
+
+- Four experimental models, readings only: Elite 30 V2, Premium 30 V2, Premium 100 V2 and Premium 200 V2. None of them has been tested here. Nobody has seen the Wi-Fi link
+  of the Premium 100 V2 and Premium 200 V2 yet. The README says what is known and how owners can help.
+- On these four, **Grid** goes by the status bit and the grid voltage together.
+- Diagnostics of a station of an unknown model now hold the values of the registers that are known from the supported models. A number may mean something else there,
+  perhaps something private: look through the file before you publish it.
+- Diagnostics show when a station sends its data under another Modbus address, which this integration does not read.
+- Nothing changes for the Elite 200 V2 and Elite 100 V2.
+
+If you go back to 0.1.0, an experimental station becomes an unknown model again: its entities have no values and its 11 read-only settings disappear. After the next
+update they come back with the names and areas that you gave them.
+
 ## 0.1.0 (2026-12-24)
 
 First version.

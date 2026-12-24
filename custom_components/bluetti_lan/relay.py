@@ -14,7 +14,7 @@ import struct
 import time
 
 from . import protocol as p
-from .registers import MODELS
+from .registers import EXPERIMENTAL, MODELS, PUBLISHED
 from .station import MAX_BLOCKS, NEVER, Settings, Station
 
 log = logging.getLogger(__name__)
@@ -181,6 +181,15 @@ class Cloud:
             await asyncio.wait([self.lookup])
 
 
+def note(record, first, length, address=None):
+    """Note first register and length of a block for the diagnostics; with `address`, of one that came from another address."""
+    if (len(record["blocks"]) + sum(map(len, record.get("other_addresses", {}).values())) >= MAX_BLOCKS
+            or address and record.get("reason") in ("serial_mismatch", "unusable_serial")):  # there it explains nothing
+        return
+    blocks = record.setdefault("other_addresses", {}).setdefault(address, {}) if address else record["blocks"]
+    blocks[first] = length
+
+
 class Session:
     """One TCP connection: relays to the cloud or, for a station, answers it ourselves.
 
@@ -195,7 +204,8 @@ class Session:
         self.distrusted = False    # the report contradicts the topic, or the model is unknown: relay only
         self.rejected = None       # the record about it in Relay.rejected
         self.sending = None        # (time, model text in the topic) of the first message under the serial
-        self.blocks = {}           # first register -> length of each block, that came on this connection
+        self.noted = {"blocks": {}}  # what came on this connection, see `note`; the same as `rejected` once there is one
+        self.values = {}           # register -> value until it is known who that is, then None; see `verify`
         self.refused = False       # the cloud has refused the login
         self.other = False         # talks like a phone app or an unknown client
         self.cloud = None          # writer to the cloud, None in local mode
@@ -339,7 +349,7 @@ class Session:
                 if topic.startswith(b"PUBLIC/"):
                     continue  # a station asks for this first, in a packet of its own: says nothing about who it is
                 serial = p.topic_serial(topic, b"SUB")
-                if not self.claim(serial):
+                if not self.claim(serial, topic):
                     return False
                 if serial:
                     self.topic = topic
@@ -352,7 +362,7 @@ class Session:
             if pid is not None and pkt[0] & 6 == 2:
                 answer = p.packet(p.PUBACK << 4, pid)
             serial = p.topic_serial(topic, b"PUB")
-            if not self.claim(serial):
+            if not self.claim(serial, topic):
                 return False
             if odd := p.odd_serial(topic, b"PUB"):
                 self.reject("unusable_serial", odd[0].decode("ascii", "replace"), odd[1])
@@ -371,7 +381,7 @@ class Session:
                 self.to_station += answer
         return True
 
-    def claim(self, serial):
+    def claim(self, serial, topic):
         """Take the serial from a topic. False if this connection already belongs to another serial."""
         if serial is None:
             self.other = self.serial is None
@@ -382,6 +392,7 @@ class Session:
             self.writer.get_extra_info("socket").setsockopt(
                 socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
             if station := self.relay.stations.get(serial):
+                station.correct(MODELS.get(topic.split(b"/")[1].decode("ascii", "replace")))
                 self.relay.bind(self, station)
         if self.serial != serial:
             log.warning("%s: the serial in the topic has changed, closing the connection", self.label)
@@ -391,17 +402,36 @@ class Session:
     def take(self, payload):
         """Use a payload for the state. Nothing that goes wrong here may stop the relay."""
         try:
-            decoded = p.decode(payload)
-            if not decoded or self.relay.stopping:
+            decoded, header = p.decode(payload), p.report_header(payload)
+            if self.relay.stopping:
                 return
-            if decoded[0] == "regs" and decoded[1] and len(self.blocks) < MAX_BLOCKS:
-                self.blocks[min(decoded[1])] = len(decoded[1])
-            if decoded[0] == "regs" and (found := p.identity(decoded[1])) and not any(found):
+            if not decoded:
+                if header:  # only its address is wrong
+                    address, first, length = header
+                    note(self.noted, first, length, str(address))
+                return
+            regs = decoded[1] if decoded[0] == "regs" else {}
+            if regs:
+                note(self.noted, min(regs), len(regs))
+            found = p.identity(regs)
+            if regs and not header:
+                # The answer to a read request has its first register only in the header, and only of the tested models it is
+                # known to be right there. Elsewhere a Wi-Fi name could pass for the identity or for a reading.
+                model = self.station.model if self.station else MODELS.get(found[0]) if found else None
+                if model is None or model in EXPERIMENTAL:
+                    if self.station and len(self.station.blocks) < MAX_BLOCKS:
+                        self.station.blocks[min(regs)] = len(regs)
+                    return
+            if found and not any(found):
                 return  # not filled yet: its zeros are no statement
+            if header and self.values is not None:  # not from the answer to a read request: its place is less certain
+                self.values.update((str(reg), value) for reg, value in regs.items() if reg in PUBLISHED)
             # Blank identity registers are no statement, so they contradict nothing.
-            if (decoded[0] == "regs" and self.serial and not self.distrusted
-                    and (found := p.identity(decoded[1])) and all(found)):
+            if found and all(found) and self.serial and not self.distrusted:
                 self.verify(*found)
+            if self.distrusted and self.values:
+                self.rejected.setdefault("registers", {}).update(self.values)
+                self.values.clear()
             if self.station and self.station.session is self:
                 self.station.feed(decoded)
                 self.data_at = time.monotonic()
@@ -415,12 +445,19 @@ class Session:
         if name and number == int(self.serial):
             if not self.station:
                 self.relay.bind(self, self.relay.stations.get(self.serial) or self.relay.add(self.serial, name))
-                self.station.blocks.update(self.blocks)  # those that came before the main report
+                self.station.blocks.update(self.noted["blocks"])  # those that came before the main report
+            else:
+                self.station.correct(name)
             self.relay.accept(self.serial)
-            self.rejected = None
+            self.rejected = self.values = None
             return
         self.distrusted = True
         self.reject("serial_mismatch" if name else "unknown_model", model, self.serial)
+        # The values are shown only if the right serial proves that this model has the identity at the known place.
+        # The record may be an older one: of another reason, or with values from when the serial was right.
+        if number != int(self.serial) or not self.rejected or self.rejected["reason"] != "unknown_model":
+            self.values = None
+            (self.rejected or {}).pop("registers", None)
         self.relay.unbind(self)
 
     def reject(self, reason, model, serial):
@@ -429,9 +466,13 @@ class Session:
             model = re.sub(r"[^A-Za-z0-9 .-]", "", model)
             # Other models may have the serial at this place.
             self.rejected = self.relay.reject(reason, re.sub(r"[0-9]{6,}", "...", model)[:24], serial)
+            if reason == "unusable_serial":
+                self.values = None
             if self.rejected:
-                self.rejected["blocks"].update(self.blocks)
-                self.blocks = self.rejected["blocks"]  # from now on the same: later blocks get into the record
+                noted, self.noted = self.noted, self.rejected  # from now on the same: later blocks get into the record
+                for address, blocks in ((None, noted["blocks"]), *noted.get("other_addresses", {}).items()):
+                    for first, length in blocks.items():
+                        note(self.noted, first, length, address)
 
     def check_identity(self):
         """Row 16: the station sends, but does not say in the known way which one it is. The owner has to get to know that."""
@@ -577,7 +618,9 @@ class Relay:
         self.on_update = on_update or (lambda station: None)  # new station, or its cells or version became known
         self.on_rejected = on_rejected or (lambda: None)  # an entry of `rejected` has come or gone
         self.stations = {}         # serial -> Station
-        self.rejected = {}         # serial -> {"reason", "model", "count" of connections, "blocks": {start: length}}
+        # serial -> {"reason", "model", "count" of connections, "blocks": {start: length}}; perhaps also
+        # "other_addresses": {address: {start: length}} and "registers": {register: value}
+        self.rejected = {}
         self.rejected_at = {}      # serial -> when such a station was last seen here
         self.connections = 0       # since the start
         self.raw_connections = 0   # those of them that turned out not to be MQTT
@@ -609,7 +652,7 @@ class Relay:
 
     def check(self, station):
         """Report a new station or a new fact about it."""
-        facts = station.cells, station.firmware
+        facts = station.model, station.cells, station.firmware
         if self.reported.get(station.serial) != facts:
             self.reported[station.serial] = facts
             self.on_update(station)

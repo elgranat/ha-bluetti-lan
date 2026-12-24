@@ -10,7 +10,7 @@ PARALLEL_UPDATES = 0
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     """Add the selects of all stations."""
     add_entities(entry, async_add_entities,
-                 lambda station: [BluettiSelect(station, row) for row in controls_of("select")])
+                 lambda station: [BluettiSelect(station, row) for row in controls_of(station, "select")])
 
 
 class BluettiSelect(ControlEntity, SelectEntity):

@@ -1,7 +1,7 @@
 """Frames and, above all, the write guard."""
 import unittest
 
-from helpers import CONNECT, event, p, refusal, registers, report
+from helpers import CONNECT, echo, event, p, read_reply, refusal, registers, report
 
 
 class WriteGuardTest(unittest.TestCase):
@@ -84,6 +84,22 @@ class FrameTest(unittest.TestCase):
         modbus = b"\1\3\4\0\1\0\2"
         payload = b"\1\xf8\0" + (100).to_bytes(2, "big") + bytes(5) + modbus + p.crc16(modbus)
         self.assertEqual(p.decode(payload), ("regs", {100: 1, 101: 2}))
+
+    def test_header_of_a_report_from_any_address(self):
+        def header(pkt, change=None):
+            payload = bytearray(p.parse_publish(pkt)[2])
+            if change is not None:
+                payload[change] ^= 1
+            return p.report_header(bytes(payload)), p.decode(bytes(payload)) is not None
+        for address in (0, 1, 41):
+            self.assertEqual(header(report(1300, [7] * 31, address=address)), ((address, 1300, 31), address == 1))
+        self.assertEqual(header(report(1300, [7] * 31, address=0), 1), (None, False))    # another prefix
+        self.assertEqual(header(report(1300, [7] * 31, address=0), -1), (None, False))   # damaged
+        self.assertEqual(header(read_reply(100, [7] * 9, address=0)), (None, False))
+        for pkt in (read_reply(100, [7] * 9), event("soc=5"), echo(2005, 4), refusal(2005)):
+            self.assertEqual(header(pkt), (None, True))
+        for payload in (b"", b"\1\xf8", b"\1\xf8" + bytes(2000)):
+            self.assertIsNone(p.report_header(payload))
 
     def test_framing_error_does_not_show_the_bytes(self):
         with self.assertRaises(p.FramingError) as caught:

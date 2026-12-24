@@ -438,7 +438,7 @@
   "issues": {
     "unknown_model": {
       "title": "Unknown BLUETTI model",
-      "description": "A station reports a model that this integration does not know: {models}. It stays connected to the BLUETTI cloud, but no device is created for it. To have the model added, report it together with the diagnostics of this integration."
+      "description": "A station reports a model that this integration does not know: {models}. It stays connected to the BLUETTI cloud, but no device is created for it. To have the model added, report it together with the diagnostics of this integration. Look through the file first: it holds values of the station, and on an unknown model a number may be something private."
     },
     "serial_mismatch": {
       "title": "The serial numbers of a BLUETTI station do not match",

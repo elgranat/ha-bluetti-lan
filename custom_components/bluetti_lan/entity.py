@@ -46,7 +46,8 @@ class BluettiEntity(Entity):
         """Describe the station."""
         info = {"sw_version": version} if (version := self.station.firmware) else {}
         return DeviceInfo(
-            identifiers={(DOMAIN, self.station.serial)}, manufacturer="BLUETTI", model=self.station.model,
+            identifiers={(DOMAIN, self.station.serial)}, manufacturer="BLUETTI",
+            model=f"{self.station.model} (experimental)" if self.station.experimental else self.station.model,
             name=self.station.label, serial_number=self.station.serial, **info)
 
     async def async_added_to_hass(self) -> None:

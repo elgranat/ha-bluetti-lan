@@ -14,8 +14,8 @@ second integration or container for BLUETTI stations. Stop it; Home Assistant th
 
 **2. Is there a repair issue?**
 Look at **Settings** > **System** > **Repairs**.
-- *Unknown BLUETTI model*: the station is connected, but the integration does not know its model. Please
-  [report it](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose).
+- *Unknown BLUETTI model*: the station is connected, but the integration does not know its model. Elite 30 V2, Premium 30 V2, Premium 100 V2 and Premium 200 V2
+  need [version 0.2.0b1 or newer](../README.md#experimental-readings-only). Please [report](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose) any other model.
 - *A BLUETTI station cannot be identified*: the station sends data, but for a minute nothing that says which one it is. Please report it.
 - *The serial numbers of a BLUETTI station do not match* or *The serial number of a BLUETTI station cannot be used*: please report it, too.
 
@@ -33,7 +33,7 @@ The computer may be right and the station wrong. Check in the router:
 - Is there a second DNS server in the DHCP settings, or another one announced over IPv6? Remove it.
 - Is the station in a guest network, an IoT network or a VLAN with another DNS server?
 - AdGuard Home and Pi-hole have a query log: does the station ask there, and for which name? That name must lead to Home Assistant. Without such a log add
-  records for all [three names](network.md#1-which-names).
+  records for all [three names](network.md#1-which-names). If the station never asks there, it may [bypass your DNS server](network.md#6-common-pitfalls).
 
 **5. Can Home Assistant be reached on the port?**
 On a computer, best in the same network as the station. Windows, in PowerShell:
@@ -60,10 +60,13 @@ the file:
 | `"connections": 0` | Nobody has connected since the start of the integration. The cause is in steps 3 to 6 |
 | `"connections"` is above 0, `"stations"` is empty | Something has connected: a station that has not sent its first report yet (wait a minute), the phone app, or your test of step 5 |
 | `"rejected"` is not empty | A station is connected, but cannot be used; `reason` says why: `unknown_model`, `unidentified`, `serial_mismatch` or `unusable_serial` |
-| `"raw_connections"` is above 0 | Something has connected that does not speak MQTT, for example the phone app with its encrypted connection |
+| `"registers"` in an entry of `"rejected"` | Only with `unknown_model`: the values that the station sends in the registers that we know from the supported models. On another model a number may mean something else |
+| `"other_addresses"` in an entry of `"rejected"` | The station sends data in a form that the integration does not read. The file has only the first registers and lengths, no values. Please report it |
+| `"raw_connections"` is above 0 | Something has connected that does not speak MQTT, for example the phone app with its encrypted connection. If it is above 0 although the app has stayed closed since the last reload, the station itself probably uses an encrypted connection: please report it |
 
-Still nothing? [Open an issue](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose) and attach this file. It shows values only of registers whose meaning is known; of every other block it holds only the
-first register and the length. Read it all the same before you publish it.
+Still nothing? [Open an issue](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose) and attach this file. It shows values only of registers whose meaning is known on the supported
+models: battery level, powers, energy counters, settings, versions and the like. Of every other block it holds only the first register and the length. **Read it before you publish it**,
+above all with an unknown model: there a number may mean something else, perhaps something private.
 
 ## The BLUETTI app shows the station as offline
 

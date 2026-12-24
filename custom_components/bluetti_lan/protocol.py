@@ -222,6 +222,18 @@ def decode(payload):
     return "regs", {start + i // 2: int.from_bytes(data[i:i + 2], "big") for i in range(0, len(data) - 1, 2)}
 
 
+def report_header(payload):
+    """Return (address, first register, length) of a report that a station sends by itself, None for anything else.
+
+    `decode` takes only the address 1; other models may use another one.
+    """
+    modbus = payload[10:]
+    if (not 14 <= len(payload) <= MAX_FRAME or payload[:2] != b"\x01\xf8" or modbus[1] != 0x10 or len(modbus) <= 9
+            or crc16(modbus[:-2]) != modbus[-2:]):
+        return None
+    return modbus[0], int.from_bytes(modbus[2:4], "big"), len(modbus[7:-2]) // 2
+
+
 def identity(regs):
     """Return (model text, serial number) from a report that holds registers 110-119, else None."""
     if any(reg not in regs for reg in (*MODEL_REGS, *SERIAL_REGS)):

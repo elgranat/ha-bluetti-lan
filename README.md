@@ -36,9 +36,51 @@ No Bluetooth, no BLUETTI account in Home Assistant, no extra hardware and no MQT
 | Elite 200 V2 | Yes | Yes | Real stations. Every control was written to one and set back |
 | Elite 100 V2 | Yes | Yes, but **not yet written** on this model | A real station, readings only. It uses the same registers |
 
-What nobody has seen on these models yet is under [Known limitations](README.md#known-limitations). A station of any other model stays connected to the BLUETTI cloud,
-but gets no device. Home Assistant then shows a repair issue; please send its text with the form
-[New model](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose).
+What nobody has seen on these models yet is under [Known limitations](README.md#known-limitations).
+
+### Experimental, readings only
+
+These four are shown, but cannot be switched or set from Home Assistant. We have none of them here; everything rests on what others have published.
+
+| Model | What it rests on | What is not known |
+|---|---|---|
+| Elite 30 V2 | Several owners have read it over the same Wi-Fi link in other projects, a power cut included | Whether the bit with which it reports the grid goes out in a power cut |
+| Premium 30 V2 | One owner has read it over the same link in another project, for more than a month | A power cut: nobody has published one. Its grid bit is a guess, too |
+| Premium 100 V2 | The registers, but only over Bluetooth. One owner's station has the firmware versions of our Elite 100 V2 | Its Wi-Fi link: nobody has seen it. If it differs, no device appears. Its grid bit is a guess, too |
+| Premium 200 V2 | The registers, but only over Bluetooth. One owner's station fits the Elite 200 V2 | Its Wi-Fi link: nobody has seen it. If it differs, no device appears. Its grid bit is a guess, too |
+
+Not every value has been compared by an owner: grid frequency, output voltage, current and frequency, solar voltage and current, Wi-Fi signal and the firmware versions
+are taken over from the Elite 200 V2 and Elite 100 V2.
+
+- **They need version 0.2.0b1 or newer.** That is a pre-release, so a normal installation can still give you 0.1.0, which reports an *Unknown BLUETTI model*. Take the
+  source code of 0.2.0b1, marked *Pre-release*, from the [releases](https://github.com/elgranat/ha-bluetti-lan/releases) (the one marked *Latest* is still 0.1.0)
+  and copy the folder by hand, see [Installation](README.md#installation).
+- **Grid** follows the events of the station at once. A regular report shows *On* only if the station reports the grid and also measures at least 50 V
+  there. If the mains voltage only sags and the station changes to its battery, **Grid** can still show *On*. The plug test below does not show this case, so do not let
+  anything important depend on **Grid** on these models.
+- They have fewer entities: [Experimental models](docs/entities.md#experimental-models).
+
+**You have one of them? Please check it:**
+
+1. **No device appears?** That is an important result too, above all for the Premium 100 V2 and Premium 200 V2. Go through steps 1 to 6 of
+   [The station does not appear](docs/troubleshooting.md#the-station-does-not-appear). Then close the BLUETTI app on the phone, choose **Reload** in the three-dot menu of the
+   entry *Bluetti LAN*, wait 10 minutes, and only then download the diagnostics (step 7 there) and send them. The app connects to the same port, and the file counts all
+   connections since the last start or reload.
+2. **Look at Grid first, with the station on the mains.** If it shows *Off*, or is still unavailable after two minutes, please report that at once: this model probably marks
+   the grid in another way (bit 4 of register 124). In any case [download the diagnostics](docs/troubleshooting.md#the-station-does-not-appear) now (step 7 there).
+3. Compare the values with the BLUETTI app, above all those named above as not compared: on the mains, on battery with a load that you know, and with sun if you have a panel.
+4. Pull the mains plug of the charged station for two minutes. **Grid** must change to *Off* within seconds, stay *Off*, and come back when you plug it in again.
+   At the end of the two minutes, **at least one minute after you pulled the plug and before you plug it in again**, download the diagnostics a second time. An earlier file still
+   holds the values from before.
+5. Note the four firmware versions in the app (**My Devices** > three dots > **Upgrade**), and look through both files before you send them.
+
+Send the results, good ones too, with the form [New model](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose) or in a new issue.
+
+### Any other model
+
+The station stays connected to the BLUETTI cloud, but gets no device. Home Assistant then shows a repair issue; please send its text and the diagnostics with the form
+[New model](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose). The file then holds the battery level, powers, energy counters, settings and versions that the
+station reports. On an unknown model a number may mean something else, perhaps something private, so look through the file first.
 
 ## Before you start
 
@@ -108,7 +150,7 @@ change that: restart the router or access point once more. **Do not power-cycle 
 | Energy | AC output energy, DC output energy, Solar energy, Grid energy |
 | Diagnostics | Connection, Cloud connection, Station fault, Wi-Fi signal, firmware versions, details of the battery and its cells; many are disabled at first |
 
-All names, units and meanings: [Entities](docs/entities.md).
+The experimental models have only a part of these, and all of it read-only. All names, units and meanings: [Entities](docs/entities.md).
 
 ## How it works
 
@@ -173,10 +215,11 @@ actions:
 
 - **The loss of the grid and running on battery** (Grid *Off*, Charging state *Discharging*, Time remaining) are known from an Elite 100 V2 of another
   project. We have not checked them on an Elite 200 V2.
-- Taken from other projects and not yet seen on these two models: the exchange after a cold start, values during a recharge (**Time to full**), solar input
+- Taken from other projects and not yet seen on an Elite 200 V2 or Elite 100 V2: the exchange after a cold start, values during a recharge (**Time to full**), solar input
   with sun, and most states of **Inverter state**.
 - The scale of the battery temperatures is not finally proven.
 - **Station fault** does not report everything: an overload did not show there. *OK* is no proof that all is well.
+- An Elite 30 V2 reconnects often on weak Wi-Fi, as another project reports. More about the [experimental models](README.md#experimental-readings-only).
 - One region for all stations of one Home Assistant. Firmware updates and the schedule stay in the BLUETTI app.
 
 ## Troubleshooting
@@ -207,8 +250,8 @@ one day. Do the same if you only disable the integration for a longer time.
 
 ## Other ways to connect a BLUETTI station
 
-- [BLUETTI, official](https://github.com/bluetti-official/bluetti-home-assistant): through the BLUETTI account and cloud, many models, among them both Elite
-  here, no change to the network. If it does what you need, it is the simpler choice.
+- [BLUETTI, official](https://github.com/bluetti-official/bluetti-home-assistant): through the BLUETTI account and cloud, many models, among them the
+  Elite 200 V2 and Elite 100 V2, no change to the network. If it does what you need, it is the simpler choice.
 - [BLUETTI Modbus](https://www.home-assistant.io/integrations/bluetti_modbus), built in, and its
   [community edition](https://github.com/bluetti-community/hassio-bluetti-modbus): local, for other models.
 - [hassio-bluetti-bt](https://github.com/Patrick762/hassio-bluetti-bt): Bluetooth; its [library](https://github.com/Patrick762/bluetti-bt-lib) lists readings
@@ -221,7 +264,7 @@ All of this is what their own pages said in December 2026.
 
 The code is our own, but it builds on what others have found out and published: citroale90/ha-bluetti-local, Patrick762/bluetti-bt-lib,
 bluetti-community/bluetti-registers, JordiGrasvi/bluetti-elite200v2-mqtt, bluetti-official/bluetti-home-assistant, mikemccllstr/voltkeeper,
-Ellmondo/bluetti-bt-connect-lib, vitaliy-shatskiy/bluetti-watcher and sambarlick/bluetti-local. Details are in [NOTICE](NOTICE). Thank you!
+Ellmondo/bluetti-bt-connect-lib, vitaliy-shatskiy/bluetti-watcher, sambarlick/bluetti-local, Tscherno/bluetti-ups-emulator and nlimper/bluetti-bt-lib. Details are in [NOTICE](NOTICE). Thank you!
 
 This is an unofficial project. It is not affiliated with, endorsed by or supported by BLUETTI. BLUETTI, its logo and the names of its products are trademarks of
 their owner. [MIT License](LICENSE), not covering the BLUETTI mark in the icon, without any warranty: you use it at your own risk. See also the [changelog](CHANGELOG.md) and
