@@ -10,7 +10,7 @@ body:
 
         Adding a model needs somebody who owns the station and can compare every value with the BLUETTI app.
 
-        **Elite 30 V2, Premium 30 V2, Premium 100 V2, Premium 200 V2** are experimental from version 0.2.0b1 on. Results with them are welcome here, good ones too:
+        **Elite 30 V2, Premium 30 V2, Premium 100 V2, Premium 200 V2** are experimental from version 0.2.0 on. Results with them are welcome here, good ones too:
         the README says under "Experimental, readings only" what to check.
   - type: input
     id: model
@@ -29,7 +29,7 @@ body:
     id: version
     attributes:
       label: Version of Bluetti LAN
-      placeholder: 0.1.0
+      placeholder: 0.2.0
     validations:
       required: true
   - type: input

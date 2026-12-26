@@ -15,7 +15,7 @@ second integration or container for BLUETTI stations. Stop it; Home Assistant th
 **2. Is there a repair issue?**
 Look at **Settings** > **System** > **Repairs**.
 - *Unknown BLUETTI model*: the station is connected, but the integration does not know its model. Elite 30 V2, Premium 30 V2, Premium 100 V2 and Premium 200 V2
-  need [version 0.2.0b1 or newer](../README.md#experimental-readings-only). Please [report](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose) any other model.
+  need [version 0.2.0 or newer](../README.md#experimental-readings-only). Please [report](https://github.com/elgranat/ha-bluetti-lan/issues/new/choose) any other model.
 - *A BLUETTI station cannot be identified*: the station sends data, but for a minute nothing that says which one it is. Please report it.
 - *The serial numbers of a BLUETTI station do not match* or *The serial number of a BLUETTI station cannot be used*: please report it, too.
 

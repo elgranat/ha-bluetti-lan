@@ -52,9 +52,7 @@ These four are shown, but cannot be switched or set from Home Assistant. We have
 Not every value has been compared by an owner: grid frequency, output voltage, current and frequency, solar voltage and current, Wi-Fi signal and the firmware versions
 are taken over from the Elite 200 V2 and Elite 100 V2.
 
-- **They need version 0.2.0b1 or newer.** That is a pre-release, so a normal installation can still give you 0.1.0, which reports an *Unknown BLUETTI model*. Take the
-  source code of 0.2.0b2, marked *Pre-release*, from the [releases](https://github.com/elgranat/ha-bluetti-lan/releases) (the one marked *Latest* is still 0.1.0)
-  and copy the folder by hand, see [Installation](README.md#installation).
+- **They need version 0.2.0 or newer.** Version 0.1.0 reports an *Unknown BLUETTI model*.
 - **Grid** follows the events of the station at once. A regular report shows *On* only if the station reports the grid and also measures at least 50 V
   there. If the mains voltage only sags and the station changes to its battery, **Grid** can still show *On*. The plug test below does not show this case, so do not let
   anything important depend on **Grid** on these models.

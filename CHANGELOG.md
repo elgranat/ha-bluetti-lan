@@ -2,6 +2,15 @@
 
 The version numbers are those of `custom_components/bluetti_lan/manifest.json` and of the releases on GitHub.
 
+## 0.2.0 (2026-12-26)
+
+The same code as 0.2.0b2. New since 0.1.0:
+
+- Four experimental models, readings only: Elite 30 V2, Premium 30 V2, Premium 100 V2 and Premium 200 V2.
+- Two fixes that concern every station: #1 and #3.
+
+The two pre-releases below have the details.
+
 ## 0.2.0b2 (2026-12-26)
 
 - A client with another address that only names the serial number of a station that is connected and sends data no longer takes its place; it needs a main report
