@@ -79,8 +79,8 @@ class Station:
         self.listeners = []
 
     def correct(self, name):
-        """The store has an experimental station under a tested name, for example from a copy changed by hand: no controls."""
-        if name in EXPERIMENTAL and self.model != name:
+        """The store has it under another name, for example from a copy changed by hand. An experimental one gets no controls."""
+        if self.model != name:
             self.model, self.label = name, f"{name} {self.serial[-4:]}"
 
     @property

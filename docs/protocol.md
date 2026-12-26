@@ -228,7 +228,7 @@ The numbers are those that comments in the code refer to; 6 and 10 are not used.
 | 4 | Cloud is back | After at least 5 min in local mode the connection of the station is closed, so that it connects again through the cloud. If that does not last, the next attempt comes later, at the latest every hour |
 | 5 | Home Assistant restarts | The stations connect again by themselves. For the first 90 s *Connection* is unknown, not off |
 | 7 | Station silent | Unavailable after 90 s, TCP connection closed after 150 s. A connection that has sent nothing is closed after 10 s |
-| 8 | Station connects while the old connection is still open | The new one replaces the old one |
+| 8 | Station connects while the old connection is still open | From the same address: the new one replaces the old one at once. From another address: only when its main report shows the serial number of the topic in 116-119, or when the old one has sent no data for 90 s. Until then its data are not used and it gets no commands; of several such connections from one address only the newest stays |
 | 9 | Command while the station is offline | Refused with an error. After 90 s without data Home Assistant itself drops the command, without an error |
 | 11 | Command not confirmed | An error; the entity shows the real state or unknown, never an assumed one |
 | 12 | Wrong CRC or unknown payload | Passed on, not used |

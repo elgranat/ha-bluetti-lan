@@ -722,6 +722,205 @@ async def test_reload_unload_and_stop_with_a_live_connection(hass, entry, connec
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
+async def test_a_failed_unload_leaves_the_stations_their_connection(hass, entry, connect):
+    reader, writer = await connect()
+    await shows(hass, "sensor", "cell_voltage_min", "3328")
+    relay = entry.runtime_data.relay
+    with patch.object(hass.config_entries, "async_unload_platforms", return_value=False):
+        assert not await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.FAILED_UNLOAD
+    assert relay.sessions and not relay.stopping
+    writer.write(switched(2011, 0))
+    await shows(hass, "switch", "ac_output", "off")
+    await connect("EL30V2")  # a new station is served, but gets no entities any more
+    await until(lambda: SERIAL_30 in relay.stations)
+    await hass.async_block_till_done()
+    assert not entities_of(hass, entry, SERIAL_30)
+    await relay.stop()
+
+
+def failing(hass, name):
+    """One platform cannot be unloaded, the others really are."""
+    real = hass.config_entries.async_forward_entry_unload
+
+    async def forward(entry, platform):
+        return False if platform == name else await real(entry, platform)
+    return patch.object(hass.config_entries, "async_forward_entry_unload", forward)
+
+
+def switch_id(hass):
+    return er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"{SERIAL}_ac_output")
+
+
+async def test_controls_are_back_when_the_main_report_has_corrected_the_model(hass, entry, connect, port):
+    _, writer = await connect()
+    await until(lambda: state(hass, "switch", "ac_output") in ("on", "off"))
+    relay = entry.runtime_data.relay
+    writer.close()
+    await until(lambda: relay.stations[SERIAL].session is None)
+    # A client that knows only the serial names an experimental model and sends one event.
+    reader, other = await asyncio.open_connection("127.0.0.1", port, local_addr=("127.0.0.2", 0))
+    other.write(login(topic(model="EL30V2"), "EL30V2"))
+    await expect(reader, CONNACK + SUBACK * 2)
+    other.write(event("ac_sw=1"))
+    await until(lambda: switch_id(hass) is None)  # one event of a client with only the serial: the controls are gone
+    removed = True
+    other.close()
+    await connect()
+    try:
+        await until(lambda: not relay.stations[SERIAL].experimental)
+    except TimeoutError:
+        pytest.fail(f"switch removed by the client: {removed}; the station stays experimental")
+    await hass.async_block_till_done()
+    now = switch_id(hass) is not None
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert now, f"switch removed by the client: {removed}; not back after the main report; after a reload: {switch_id(hass) is not None}"
+
+
+async def test_after_a_failed_unload_and_removal_the_integration_can_be_added_again(hass, entry, connect, port):
+    await connect()
+    await shows(hass, "sensor", "cell_voltage_min", "3328")
+    relay = entry.runtime_data.relay
+    with failing(hass, "switch"):
+        assert not await hass.config_entries.async_unload(entry.entry_id)
+    assert (await hass.config_entries.async_remove(entry.entry_id))["require_restart"]
+    try:
+        flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        done = await hass.config_entries.flow.async_configure(flow["flow_id"], {"cloud": "iotde", "port": port})
+        assert done["type"] is FlowResultType.CREATE_ENTRY, f"{done.get('errors')}, sessions {len(relay.sessions)}"
+    finally:
+        await relay.stop()
+        for left in hass.config_entries.async_entries(DOMAIN):
+            if left.state is ConfigEntryState.LOADED:
+                await hass.config_entries.async_unload(left.entry_id)
+
+
+async def test_after_the_removal_nothing_is_stored_again(hass, entry, connect, hass_storage):
+    await connect()
+    await shows(hass, "sensor", "cell_voltage_min", "3328")
+    relay = entry.runtime_data.relay
+    with failing(hass, "switch"):
+        assert not await hass.config_entries.async_unload(entry.entry_id)
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert STORE not in hass_storage
+    try:
+        await connect("EL30V2")
+        await until(lambda: SERIAL_30 in relay.stations)
+    except OSError:
+        pass  # the port is closed
+    await hass.async_block_till_done()
+    await relay.stop()
+    assert STORE not in hass_storage, f"stored again: {len(hass_storage[STORE]['data']['stations'])} serials"
+
+
+async def test_one_platform_fails_the_rest_goes_on_and_a_stop_ends_it(hass, entry, connect, caplog):
+    reader, writer = await connect()
+    await shows(hass, "sensor", "cell_voltage_min", "3328")
+    relay = entry.runtime_data.relay
+    with failing(hass, "switch"):
+        assert not await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.FAILED_UNLOAD
+    assert hasattr(entry, "runtime_data")
+    assert state(hass, "sensor", "cell_voltage_min") == "unavailable"
+    writer.write(switched(2011, 0))
+    await shows(hass, "switch", "ac_output", "off")
+    call = hass.async_create_task(
+        hass.services.async_call("switch", "turn_on", {"entity_id": switch_id(hass)}, blocking=True))
+    await expect(reader, p.write_command(topic(), 2011, 1))
+    writer.write(switched(2011, 1))
+    await call
+    await connect("EL30V2")
+    await until(lambda: SERIAL_30 in relay.stations and relay.stations[SERIAL_30].firmware)
+    await hass.async_block_till_done()
+    assert not entities_of(hass, entry, SERIAL_30)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await until(lambda: relay.stopping and not relay.sessions)
+    bad = [r.getMessage() for r in caplog.records if r.levelname in ("ERROR", "CRITICAL") and "unloading entry" not in r.getMessage()]
+    assert not bad, bad
+
+
+async def test_a_new_station_between_the_platforms_and_the_relay_is_there_after_the_reload(hass, entry, connect, caplog):
+    await connect()
+    await shows(hass, "sensor", "cell_voltage_min", "3328")
+    relay = entry.runtime_data.relay
+    stop, states = relay.stop, []
+
+    async def late():
+        states.append(entry.state)
+        await connect("EL30V2")
+        await until(lambda: SERIAL_30 in relay.stations and relay.stations[SERIAL_30].firmware)
+        await stop()
+    relay.stop = late
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert states == [ConfigEntryState.UNLOAD_IN_PROGRESS] and entry.state is ConfigEntryState.LOADED
+    assert SERIAL_30 in entry.runtime_data.relay.stations and entities_of(hass, entry, SERIAL_30)
+    bad = [r.getMessage() for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
+    assert not bad, bad
+
+
+def errors(caplog):
+    return [r.getMessage()[:230] for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
+
+
+def ids(hass, entry):
+    return {(e.domain, e.unique_id) for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
+
+
+async def flip(hass, entry, connect, port):
+    """The station works and leaves; a client with only its serial names an experimental model; the station comes back."""
+    _, writer = await connect()
+    await until(lambda: state(hass, "switch", "ac_output") in ("on", "off"))
+    await hass.async_block_till_done()
+    before = ids(hass, entry)
+    relay = entry.runtime_data.relay
+    writer.close()
+    await until(lambda: relay.stations[SERIAL].session is None)
+    reader, other = await asyncio.open_connection("127.0.0.1", port, local_addr=("127.0.0.2", 0))
+    other.write(login(topic(model="EL30V2"), "EL30V2"))
+    await expect(reader, CONNACK + SUBACK * 2)
+    other.write(event("ac_sw=1"))
+    await until(lambda: switch_id(hass) is None)
+    other.close()
+    await connect()
+    await until(lambda: not relay.stations[SERIAL].experimental)
+    await hass.async_block_till_done()
+    return before
+
+
+async def test_flip_and_back_logs_no_errors(hass, entry, connect, port, caplog):
+    await flip(hass, entry, connect, port)
+    found = errors(caplog)
+    assert not found, f"{len(found)} errors, the first: {found[0]}"
+
+
+async def test_flip_and_back_all_entities_are_there_and_work(hass, entry, connect, port):
+    before = await flip(hass, entry, connect, port)
+    await shows(hass, "sensor", "cell_voltage_min", "3328")
+    after = ids(hass, entry)
+    assert before == after, (sorted(before - after)[:5], sorted(after - before)[:5])
+    gone = [e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+            if e.disabled_by is None and hass.states.get(e.entity_id) is None]
+    assert not gone, gone[:5]
+
+
+async def test_removal_while_the_port_is_taken(hass, entry, port, caplog):
+    """runtime_data is there although the setup has failed, so the relay is stopped a second time."""
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    server = await asyncio.start_server(lambda r, w: w.close(), "0.0.0.0", port)
+    try:
+        await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        had_data = hasattr(entry, "runtime_data")
+        done = await hass.config_entries.async_remove(entry.entry_id)
+    finally:
+        server.close()
+    assert not done["require_restart"] and not hass.config_entries.async_entries(DOMAIN)
+    bad = errors(caplog)
+    assert not bad, (had_data, bad[:3])
+
+
 async def test_removal_of_a_station_and_of_the_entry(hass, entry, connect, hass_storage, hass_ws_client):
     entry.runtime_data.relay.s = Quick
     assert await async_setup_component(hass, "config", {})

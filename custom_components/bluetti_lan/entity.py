@@ -8,7 +8,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
-from .registers import Control, Reading
+from .registers import CONTROLS, Control, Reading
 from .station import CommandError, Station
 
 
@@ -18,8 +18,10 @@ def add_entities(entry, async_add_entities, build) -> None:
 
     @callback
     def sync(station: Station) -> None:
-        known = added.setdefault(station, set())
-        new = [entity for entity in build(station) if entity.unique_id not in known]
+        entities, known = build(station), added.setdefault(station, set())
+        # A control that went away may come back; the other entities are only not updated and still there.
+        known -= {f"{station.serial}_{control.key}" for control in CONTROLS} - {entity.unique_id for entity in entities}
+        new = [entity for entity in entities if entity.unique_id not in known]
         known.update(entity.unique_id for entity in new)
         if new:
             async_add_entities(new)

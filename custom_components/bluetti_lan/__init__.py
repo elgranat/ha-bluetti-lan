@@ -1,7 +1,7 @@
 """Bluetti LAN: BLUETTI power stations connect to Home Assistant, which relays them to the cloud."""
 from dataclasses import dataclass, field
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
@@ -67,6 +67,8 @@ class BluettiData:
             device = registry.async_get_device_by_identifier((DOMAIN, station.serial), self.entry.entry_id)
             if device and device.sw_version != station.firmware:
                 registry.async_update_device(device.id, sw_version=station.firmware)
+        if self.entry.state in (ConfigEntryState.UNLOAD_IN_PROGRESS, ConfigEntryState.FAILED_UNLOAD):
+            return  # a platform that is gone takes no entities
         for sync in list(self.platforms):
             sync(station)
 
@@ -152,13 +154,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> N
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> None:
-    """Close the port, then remove the entities."""
-    await entry.runtime_data.relay.stop()
+    """Remove the entities, then close the port. If the first fails, the stations keep their cloud."""
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+    await entry.runtime_data.relay.stop()
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> None:
     """Forget all stations."""
+    if data := getattr(entry, "runtime_data", None):  # the unload has failed
+        await data.relay.stop()
     await _store(hass).async_remove()
 
 

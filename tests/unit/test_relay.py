@@ -12,6 +12,7 @@ from helpers import (
 
 CommandError = station_module.CommandError
 HELLO = login(topic())
+STRANGER = "5550001112223"
 AC, DC, MODE = 2011, 2012, 2005
 MODULE_BODY, DEVICE_BODY = b"MODULE0000001", b"Elite 200 V2&" + SERIAL.encode()
 MODULE_HELLO = b"\0\1" + len(MODULE_BODY).to_bytes(2, "big") + MODULE_BODY
@@ -46,8 +47,8 @@ class RelayCase(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.relay.stop(), 3)
         await self.cloud.close()
 
-    async def connect(self, hello=HELLO, answers=None):
-        reader, writer = await asyncio.open_connection("127.0.0.1", self.relay.port)
+    async def connect(self, hello=HELLO, answers=None, address="127.0.0.1"):
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.relay.port, local_addr=(address, 0))
         self.writers.append(writer)
         if hello:
             writer.write(hello)
@@ -237,6 +238,276 @@ class RelayTest(RelayCase):
         await expect(reader, p.write_command(topic(), AC, 1))
         writer.write(switched(AC, 1))
         await task
+
+    async def other_client(self):
+        """The station is connected and sends data; then a client with another address names its serial."""
+        first = await self.connect()
+        await self.online(first[1], "ac_sw=1,grid_sw=1")
+        return first, self.station.session, await self.connect(address="127.0.0.2")
+
+    async def test_row8_another_address_needs_more_than_the_serial(self):
+        (reader, writer), old, (_, other) = await self.other_client()
+        other.write(event("ac_sw=0,grid_sw=0") + report(2011, [0]) + main_report("EL200V2", SERIAL_100, topic_serial=SERIAL))
+        await until(lambda: self.relay.rejected)  # all of it has been handled
+        self.assertIs(self.station.session, old)
+        self.assertEqual((self.station.regs[AC], self.station.grid), (1, True))
+        task = await self.command(AC, 0)
+        await expect(reader, p.write_command(topic(), AC, 0))
+        writer.write(switched(AC, 0))
+        await task
+
+    async def test_row8_another_address_with_a_matching_main_report(self):
+        (reader, _), old, (_, other) = await self.other_client()
+        other.write(report(2011, [0]) + main_report())
+        self.assertTrue(await closed(reader))
+        self.assertIsNot(self.station.session, old)
+        self.assertEqual(self.station.regs[AC], 1)      # from before the main report: not used
+        self.assertEqual(self.station.blocks, {2011: 1, 100: 78})
+        await self.online(other, "ac_sw=0")
+        await until(lambda: self.station.regs[AC] == 0)
+
+    async def test_row8_another_address_after_the_old_one_has_left(self):
+        (_, writer), _, (_, other) = await self.other_client()
+        writer.close()
+        await until(lambda: self.station.session is None)
+        other.write(event("ac_sw=0"))
+        await until(lambda: self.station.regs[AC] == 0)
+
+    async def test_row8_another_address_when_the_old_one_is_silent(self):
+        self.relay.s = settings(station_silence=0.3, station_dead=30)
+        (reader, _), _, (_, other) = await self.other_client()
+        await asyncio.sleep(0.4)
+        other.write(event("ac_sw=0"))
+        await until(lambda: self.station.regs[AC] == 0)
+        self.assertTrue(await closed(reader))
+
+    async def test_row8_a_client_without_data_does_not_hold_the_station(self):
+        self.relay.s = settings(station_silence=0.3)
+        reader, _ = await self.connect(address="127.0.0.2")
+        await asyncio.sleep(0.4)
+        await self.connect()
+        self.assertTrue(await closed(reader))
+
+    async def station_and_reconnect(self):
+        """The station is online and connects again from its own address; it has not sent data on the new connection yet."""
+        _, writer = await self.connect()
+        await self.online(writer, "ac_sw=1,dc_sw=1,grid_sw=1")
+        return await self.connect()
+
+    async def test_waiting_serial_alone_right_after_a_reconnect_of_the_station(self):
+        await self.station_and_reconnect()
+        session = self.station.session
+        await self.connect(address="127.0.0.2")
+        self.assertIs(self.station.session, session, "the serial alone has taken the station over")
+
+    async def test_waiting_a_waiting_client_gets_in_by_itself_at_the_next_reconnect(self):
+        _, writer = await self.connect()
+        await self.online(writer, "ac_sw=1,dc_sw=1,grid_sw=1")
+        _, other = await self.connect(address="127.0.0.2")
+
+        async def knock():
+            while True:
+                other.write(event("grid_sw=0"))
+                await asyncio.sleep(0.01)
+        task = asyncio.create_task(knock())
+        await asyncio.sleep(0.1)
+        self.assertIs(self.station.grid, True)
+        reader, writer = await self.connect(None)
+        writer.write(HELLO)
+        cut_off = True
+        try:
+            await asyncio.wait_for(reader.read(), 0.3)  # until the end of the connection
+        except ConnectionError:
+            pass
+        except TimeoutError:
+            cut_off = False
+        task.cancel()
+        self.assertEqual({"station cut off": cut_off, "grid": self.station.grid}, {"station cut off": False, "grid": True})
+
+    async def test_waiting_and_gets_the_commands(self):
+        reader, _ = await self.station_and_reconnect()
+        other_reader, _ = await self.connect(address="127.0.0.2")
+        self.assertTrue(self.station.online)  # kept from before the reconnect
+        await self.command(DC, 0)
+        wanted = p.write_command(topic(), DC, 0)
+        try:
+            await expect(reader, wanted, 0.2)
+        except (OSError, EOFError, TimeoutError):
+            await expect(other_reader, wanted, 0.2)  # the proof
+            self.fail("the command of Home Assistant went to the client that only knows the serial")
+
+    async def test_waiting_the_main_report_that_takes_over_decides_the_model(self):
+        _, writer = await self.connect()
+        await self.online(writer)
+        old = self.station.session
+        _, other = await self.connect(CONNECT + subscribe(topic(model="EL30V2")), address="127.0.0.2")
+        other.write(main_report("EL30V2"))
+        await until(lambda: self.station.session is not old)
+        await until(lambda: self.station.regs.get(102) == 50)
+        self.assertTrue(self.station.experimental, "an experimental model with controls until the next main report")
+
+    async def test_waiting_no_repair_issue_about_a_known_station_that_works(self):
+        self.relay.s = settings(station_silence=0.6, station_dead=30, identify=0.2)
+        _, writer = await self.connect()
+        await self.online(writer)
+        _, other = await self.connect(address="127.0.0.2")
+        for _ in range(8):
+            other.write(event("ac_sw=0"))
+            await asyncio.sleep(0.1)
+        await until(lambda: self.station.regs[AC] == 0)  # it has the station now
+        self.assertEqual(self.relay.rejected, {})
+
+    async def test_waiting_raw_while_waiting_is_reset_like_any_raw_station(self):
+        self.relay.s = settings(station_silence=0.3, station_dead=0.6, raw_max=0.3)
+        _, writer = await self.connect()
+        await self.online(writer)
+        reader, other = await self.connect(address="127.0.0.2")
+        self.cloud.mode = "silent"  # it does not close the connection either
+        other.write(b"\0\3")
+
+        async def go_on():
+            while True:
+                other.write(b"abc")
+                await asyncio.sleep(0.05)
+        task = asyncio.create_task(go_on())
+        try:
+            self.assertTrue(await closed(reader, 3))
+        finally:
+            task.cancel()
+
+    async def test_waiting_connections_from_a_new_address_do_not_pile_up(self):
+        _, writer = await self.connect()
+        await self.online(writer)
+        for _ in range(10):
+            await self.connect(address="127.0.0.2")
+        await asyncio.sleep(0.1)
+        self.assertLessEqual(len(self.relay.sessions), 2)
+
+    async def test_waiting_a_contradicting_report_does_not_cost_the_old_connection(self):
+        self.relay.s = settings(station_silence=0.3, station_dead=30)
+        _, writer = await self.connect()
+        await self.online(writer)
+        old = self.station.session
+        _, other = await self.connect(address="127.0.0.2")
+        await asyncio.sleep(0.4)
+        other.write(main_report(serial=SERIAL_100, topic_serial=SERIAL))
+        await until(lambda: self.relay.rejected)
+        self.assertIs(self.station.session, old)
+
+    async def test_waiting_a_client_that_is_held_back_leaves_a_trace_in_the_log(self):
+        _, writer = await self.connect()
+        await self.online(writer)
+        relay_module.log.disabled = False
+        with self.assertLogs(relay_module.log, "INFO"):
+            _, other = await self.connect(address="127.0.0.2")
+            other.write(event("ac_sw=0"))
+            await asyncio.sleep(0.1)
+
+    async def stays(self, reader, seconds=0.2):
+        with self.assertRaises(TimeoutError):
+            await closed(reader, seconds)
+
+    async def test_long_connected_station_keeps_its_place(self):
+        """The usual case: the station has been here for longer than the silence limit and sends data."""
+        self.relay.s = settings(station_silence=0.4)
+        _, writer = await self.connect()
+        await self.online(writer, "ac_sw=1,dc_sw=1,grid_sw=1")
+        session = self.station.session
+        for _ in range(12):
+            writer.write(event("ac_sw=1"))
+            await asyncio.sleep(0.05)
+        await self.connect(address="127.0.0.2")
+        self.assertIs(self.station.session, session)
+
+    async def test_another_address_does_not_drop_the_waiting_station(self):
+        """the station waits with its new address, a client with a third one names the serial too."""
+        _, writer = await self.connect()
+        await self.online(writer)
+        reader, _ = await self.connect(address="127.0.0.2")
+        await self.connect(address="127.0.0.3")
+        await self.stays(reader)
+
+    async def test_two_stations_behind_one_address_do_not_drop_each_other(self):
+        second = self.relay.add(STRANGER, "Elite 200 V2", 12)
+        for serial, station in ((SERIAL, self.station), (STRANGER, second)):
+            _, writer = await self.connect(CONNECT + subscribe(topic(serial=serial)))
+            writer.write(event("ac_sw=1,dc_sw=1", serial=serial))
+            await until(lambda station=station: station.online)
+        first_reader, _ = await self.connect(address="127.0.0.2")
+        second_reader, _ = await self.connect(CONNECT + subscribe(topic(serial=STRANGER)), address="127.0.0.2")
+        await self.stays(first_reader)
+        await self.stays(second_reader)
+
+    async def test_a_raw_client_without_a_serial_does_not_end_the_tick(self):
+        reader, writer = await self.connect(None)
+        self.cloud.mode = "silent"
+        writer.write(b"\0\3abc")
+        await until(lambda: any(session.raw for session in self.relay.sessions))
+        await asyncio.sleep(0.2)
+        self.assertFalse(self.relay.ticker.done())
+
+    async def test_the_waiting_client_that_stays_is_the_newest(self):
+        """the older one goes on sending."""
+        _, writer = await self.connect()
+        await self.online(writer)
+        _, older = await self.connect(address="127.0.0.2")
+        older_session = next(session for session in self.relay.sessions if not session.station)
+        older_session.kill = older_session.close = lambda: None  # as if its end came late
+        reader, _ = await self.connect(address="127.0.0.2")
+        older.write(event("ac_sw=0"))
+        await self.stays(reader)
+
+    async def own_reset(self, stranger):
+        """The station sends only pings any more. Is its connection reset? `stranger`: a raw waiting client was reset before."""
+        # No other reason may close the connection of the station: neither the return of the cloud nor a mute one.
+        self.relay.s = settings(station_silence=5, station_dead=0.5, raw_max=0.2, dead_pause=60, raw_pause=60, local_min=60, cloud_reply_timeout=60)
+        reader, writer = await self.connect()
+        await self.online(writer)
+        if stranger:
+            _, other = await self.connect(address="127.0.0.2")
+            self.cloud.mode = "silent"
+            other.write(b"\0\3")
+            for _ in range(20):
+                other.write(b"abc")
+                writer.write(event("ac_sw=1"))
+                await asyncio.sleep(0.03)
+            await until(lambda: not any(session.raw for session in self.relay.sessions), 2)  # the raw waiting client is reset
+            self.cloud.mode = "ok"
+            self.assertFalse(self.station.session.raw)
+
+        async def ping():
+            while True:
+                writer.write(PING)
+                await asyncio.sleep(0.05)
+        own, pings = self.station.session, asyncio.create_task(ping())
+        self.assertIsNotNone(own)
+        try:
+            await until(lambda: own not in self.relay.sessions, 3)
+            return True
+        except TimeoutError:
+            return False
+        finally:
+            pings.cancel()
+
+    async def test_a_station_that_only_pings_is_reset(self):
+        self.assertTrue(await self.own_reset(stranger=False))
+
+    async def test_pause_of_a_raw_stranger_is_not_the_pause_of_the_station(self):
+        self.assertTrue(await self.own_reset(stranger=True), "not reset: the pause after the stranger counts for the station too")
+
+    async def test_another_address_does_not_change_the_model(self):
+        _, writer = await self.connect()
+        await self.online(writer)
+        await self.connect(CONNECT + subscribe(topic(model="EL30V2")), address="127.0.0.2")
+        self.assertEqual(self.station.model, "Elite 200 V2")
+
+    async def test_the_main_report_gives_a_tested_station_its_name_back(self):
+        await self.connect(CONNECT + subscribe(topic(model="EL30V2")), address="127.0.0.2")
+        self.assertTrue(self.station.experimental)
+        _, writer = await self.connect()
+        writer.write(main_report())
+        await until(lambda: not self.station.experimental)
+        self.assertEqual((self.station.model, self.station.label), ("Elite 200 V2", "Elite 200 V2 0123"))
 
     async def test_row9_offline(self):
         await self.fails("offline", self.station.command(AC, 0))  # never connected

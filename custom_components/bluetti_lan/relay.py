@@ -201,6 +201,9 @@ class Session:
         self.cloud_link, self.s = relay.cloud, relay.s
         self.station = None        # set once the identity is known
         self.serial = None         # from the topic
+        self.text = None           # the model text in that topic
+        self.peer = (writer.get_extra_info("peername") or (None,))[0]  # never logged
+        self.held = False          # has had to wait for a station, see `join`
         self.distrusted = False    # the report contradicts the topic, or the model is unknown: relay only
         self.rejected = None       # the record about it in Relay.rejected
         self.sending = None        # (time, model text in the topic) of the first message under the serial
@@ -388,16 +391,35 @@ class Session:
             return True
         if self.serial is None:
             self.serial, self.other = serial, False
+            self.text = topic.split(b"/")[1].decode("ascii", "replace")
             # Whatever closes this socket, even the end of the process, must not deliver old commands later.
             self.writer.get_extra_info("socket").setsockopt(
                 socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
-            if station := self.relay.stations.get(serial):
-                station.correct(MODELS.get(topic.split(b"/")[1].decode("ascii", "replace")))
-                self.relay.bind(self, station)
+            self.join()
         if self.serial != serial:
             log.warning("%s: the serial in the topic has changed, closing the connection", self.label)
             return False
         return True
+
+    def join(self):
+        """Speak for a known station. Row 8: not while a client with another address does so and sends data.
+
+        The serial in a topic alone must not take a station away from it; the main report does, see `verify`.
+        """
+        station = self.relay.stations.get(self.serial)
+        if not station or self.station or self.distrusted:
+            return
+        old = station.session
+        if old and old.peer != self.peer and time.monotonic() - (old.data_at or old.started) < self.s.station_silence:
+            if not self.held:
+                self.held = True
+                log.info("%s: a client with another address names its serial; not used before its main report", station.label)
+                self.relay.drop_waiting(self)
+            return
+        if (name := MODELS.get(self.text)) in EXPERIMENTAL:
+            station.correct(name)
+        self.relay.bind(self, station)
+        station.blocks.update(self.noted["blocks"])
 
     def take(self, payload):
         """Use a payload for the state. Nothing that goes wrong here may stop the relay."""
@@ -432,6 +454,7 @@ class Session:
             if self.distrusted and self.values:
                 self.rejected.setdefault("registers", {}).update(self.values)
                 self.values.clear()
+            self.join()  # the client that had the station may be gone by now
             if self.station and self.station.session is self:
                 self.station.feed(decoded)
                 self.data_at = time.monotonic()
@@ -443,11 +466,11 @@ class Session:
         """Compare the main report with the topic. A new station appears only here."""
         name = MODELS.get(model)
         if name and number == int(self.serial):
+            station = self.station or self.relay.stations.get(self.serial) or self.relay.add(self.serial, name)
+            station.correct(name)
             if not self.station:
-                self.relay.bind(self, self.relay.stations.get(self.serial) or self.relay.add(self.serial, name))
-                self.station.blocks.update(self.noted["blocks"])  # those that came before the main report
-            else:
-                self.station.correct(name)
+                self.relay.bind(self, station)
+                station.blocks.update(self.noted["blocks"])  # those that came before the main report
             self.relay.accept(self.serial)
             self.rejected = self.values = None
             return
@@ -476,7 +499,7 @@ class Session:
 
     def check_identity(self):
         """Row 16: the station sends, but does not say in the known way which one it is. The owner has to get to know that."""
-        if (self.sending and not self.station and not self.rejected and not self.distrusted
+        if (self.sending and not self.station and self.serial not in self.relay.stations and not self.rejected and not self.distrusted
                 and time.monotonic() - self.sending[0] > self.s.identify):
             self.reject("unidentified", self.sending[1], self.serial)
 
@@ -706,7 +729,7 @@ class Relay:
             self.warn_loop("many connections within a few seconds")
 
     def bind(self, session, station):
-        """Row 8: the newest connection of a station replaces the older one."""
+        """Row 8: the connection replaces the older one of the station; whether it may, `join` and `verify` have decided."""
         old = station.session
         if old and time.monotonic() - old.started < 1:
             self.cloud.failed()  # go on without the cloud for a while: that ends the loop
@@ -723,6 +746,13 @@ class Relay:
             log.info("%s: connected", station.label)
         session.warn_refused()
         station.notify()
+
+    def drop_waiting(self, newest):
+        """Of the clients with one address that wait for the same station only the newest stays."""
+        for session in list(self.sessions):
+            if (session is not newest and not session.station and (session.serial, session.peer) == (newest.serial, newest.peer)):
+                session.kill()
+                session.close()
 
     def unbind(self, session):
         """The session no longer speaks for its station."""
@@ -752,6 +782,10 @@ class Relay:
             for station in list(self.stations.values()):
                 station.notify()
                 self.reset_useless(station)
+            for session in list(self.sessions):
+                if (session.raw and not session.station and session.serial in self.stations
+                        and time.monotonic() - session.raw_since > self.s.raw_max):
+                    session.kill()  # without the pause of `reset_useless`: that one is for the connection in use
             self.forget_rejected()
 
     def forget_rejected(self):

@@ -31,12 +31,12 @@ No Bluetooth, no BLUETTI account in Home Assistant, no extra hardware and no MQT
 
 ## Supported devices
 
-| Model | Readings | Controls | Checked on |
-|---|---|---|---|
-| Elite 200 V2 | Yes | Yes | Real stations. Every control was written to one and set back |
-| Elite 100 V2 | Yes | Yes, but **not yet written** on this model | A real station, readings only. It uses the same registers |
+| Model | Readings | Controls | Checked on real stations | Firmware |
+|---|---|---|---|---|
+| Elite 200 V2 | Yes | Yes | Fully | ARM 2185.11, DSP 2184.09, BMS 1068.11, IoT 8024.14 |
+| Elite 100 V2 | Yes | Yes | Fully | ARM 2186.18, DSP 2200.16, BMS 1083.08, IoT 8024.14 |
 
-What nobody has seen on these models yet is under [Known limitations](README.md#known-limitations).
+Checked with Home Assistant 2026.12.3. What nobody has seen on these models yet is under [Known limitations](README.md#known-limitations).
 
 ### Experimental, readings only
 
@@ -53,7 +53,7 @@ Not every value has been compared by an owner: grid frequency, output voltage, c
 are taken over from the Elite 200 V2 and Elite 100 V2.
 
 - **They need version 0.2.0b1 or newer.** That is a pre-release, so a normal installation can still give you 0.1.0, which reports an *Unknown BLUETTI model*. Take the
-  source code of 0.2.0b1, marked *Pre-release*, from the [releases](https://github.com/elgranat/ha-bluetti-lan/releases) (the one marked *Latest* is still 0.1.0)
+  source code of 0.2.0b2, marked *Pre-release*, from the [releases](https://github.com/elgranat/ha-bluetti-lan/releases) (the one marked *Latest* is still 0.1.0)
   and copy the folder by hand, see [Installation](README.md#installation).
 - **Grid** follows the events of the station at once. A regular report shows *On* only if the station reports the grid and also measures at least 50 V
   there. If the mains voltage only sags and the station changes to its battery, **Grid** can still show *On*. The plug test below does not show this case, so do not let

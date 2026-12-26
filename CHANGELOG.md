@@ -2,6 +2,13 @@
 
 The version numbers are those of `custom_components/bluetti_lan/manifest.json` and of the releases on GitHub.
 
+## 0.2.0b2 (2026-12-26)
+
+- A client with another address that only names the serial number of a station that is connected and sends data no longer takes its place; it needs a main report
+  with that number (#1). A station that comes back with a new address within 90 s is therefore used from its first main report on, usually within half a minute.
+- If Home Assistant cannot unload the integration completely, the stations stay connected and keep their cloud (#3).
+- The DC output and all settings of the Elite 100 V2 have been switched or changed and set back on a real station (#2). The README lists the firmware versions that were checked.
+
 ## 0.2.0b1 (2026-12-25)
 
 A pre-release, to be checked by owners of the new models.

@@ -216,7 +216,9 @@ On Windows, `ipconfig /flushdns` clears old answers. A phone with **Private DNS*
 
 ## 5. Security: what the network must look like
 
-- **Port 18760 has no password.** Whoever can reach it and names the serial number of a station takes its place. It must be reachable only from the trusted
+- **Port 18760 has no password.** Whoever can reach it and knows the serial number of a station can pass for it. The number alone is not enough while the
+  station is connected and sends data, but a forged report with it is, and so is the number
+  from a client that has the same address as the station (NAT, or a redirect with masquerading). The port must be reachable only from the trusted
   home network: not from guest networks, and **never from the internet**. Do not add a port forwarding for it.
 - **The traffic is not encrypted**, the login of the station included: neither to Home Assistant nor from there to the BLUETTI cloud. The station itself
   does it that way, with or without this integration.
